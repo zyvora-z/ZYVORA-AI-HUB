@@ -105,9 +105,9 @@ class MainActivity : Activity() {
         body=LinearLayout(this).apply{orientation=1;setPadding(dp(14),dp(4),dp(14),dp(8));layoutDirection=rtl}
         root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
         val nav=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER;setPadding(dp(7),dp(8),dp(7),dp(8));backgroundColor=surface;layoutDirection=rtl}
-        listOf("Chat","Models","History","Settings").forEach { p ->
+        listOf("Chat","Models","History","Logs","Settings").forEach { p ->
             nav.addView(TextView(this).apply{
-                text=when(p){"Chat"->s("Chat","گفتگو");"Models"->s("Models","مدل‌ها");"History"->s("History","تاریخچه");else->s("Settings","تنظیمات")}
+                text=when(p){"Chat"->s("Chat","گفتگو");"Models"->s("Models","مدل‌ها");"History"->s("History","تاریخچه");"Logs"->s("Logs","گزارش‌ها");else->s("Settings","تنظیمات")}
                 textSize=11f;gravity=Gravity.CENTER;setTextColor(white);setPadding(dp(4),dp(12),dp(4),dp(12))
                 setOnClickListener{showPage(p)}
             },LinearLayout.LayoutParams(0,-2,1f))
@@ -122,6 +122,7 @@ class MainActivity : Activity() {
             "Chat"->chatPage()
             "Models"->modelsPage()
             "History"->historyPage()
+            "Logs"->logsPage()
             else->settingsPage()
         }
     }
@@ -289,6 +290,16 @@ class MainActivity : Activity() {
         sc.addView(list);body.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
         body.addView(button(s("Clear history","پاک کردن تاریخچه"),{messages.clear();saveHistory();showPage("History")}))
     }
+    private fun logsPage(){
+        heading(s("Runtime logs","گزارش اجرای برنامه"),s("Native engine • model loading • downloads","موتور محلی • بارگذاری مدل • دانلود"))
+        val sc=ScrollView(this)
+        logsLabel=label(logLines.joinToString("\n"),11f,Color.rgb(170,210,195))
+        logsLabel.setPadding(dp(12),dp(12),dp(12),dp(12))
+        logsLabel.background=shape(Color.rgb(8,13,18),14f)
+        sc.addView(logsLabel)
+        body.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
+        body.addView(button(s("Clear logs","پاک کردن گزارش‌ها"),{logLines.clear();logsLabel.text=""}))
+    }
     private fun settingsPage(){
         heading(s("Settings","تنظیمات"),s("Personalize local inference.","تنظیم اجرای مدل محلی."))
         val c=card();c.addView(label(s("Response mode","حالت پاسخ"),14f,white,true))
@@ -345,7 +356,7 @@ class MainActivity : Activity() {
     private fun copy(v:String){(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ZYVORA",v));status.text=s("Copied to clipboard","کپی شد")}
     private fun saveHistory(){val a=JSONArray();messages.forEach{(r,t)->a.put(JSONObject().put("role",r).put("text",t))};prefs.edit().putString("history",a.toString()).apply()}
     private fun loadHistory(){try{val a=JSONArray(prefs.getString("history","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);messages.add(o.getString("role") to o.getString("text"))}}catch(_:Exception){}}
-    private fun addLog(msg:String){val stamp=SimpleDateFormat("HH:mm:ss",Locale.US).format(Date());runOnUiThread{logLines.add("[$stamp] $msg");if(logLines.size>400)logLines.removeAt(0)}}
+    private fun addLog(msg:String){val stamp=SimpleDateFormat("HH:mm:ss",Locale.US).format(Date());runOnUiThread{logLines.add("[$stamp] $msg");if(logLines.size>400)logLines.removeAt(0);if(::logsLabel.isInitialized && currentPage=="Logs")logsLabel.text=logLines.joinToString("\n")}}
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode!=41||resultCode!=RESULT_OK)return
         val uri=data?.data?:return
