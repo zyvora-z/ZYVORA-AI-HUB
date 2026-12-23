@@ -19,7 +19,7 @@ object HuggingFaceClient {
     }
     fun recommend():List<HfModel>{
         val q=URLEncoder.encode("Qwen3 GGUF","UTF-8")
-        val a=JSONArray(get("https://huggingface.co/api/models?search=$q&filter=gguf&sort=downloads&direction=-1&limit=12"))
+        val a=JSONArray(get("https://huggingface.co/api/models?search=$q&sort=downloads&direction=-1&limit=12"))
         val out=mutableListOf<HfModel>()
         for(i in 0 until a.length()){
             val o=a.getJSONObject(i);val id=o.optString("id")
