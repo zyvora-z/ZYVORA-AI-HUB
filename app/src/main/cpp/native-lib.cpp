@@ -13,7 +13,7 @@ static void emit(JNIEnv* e,jobject cb,const char* method,const std::string& valu
 extern "C" JNIEXPORT jboolean JNICALL Java_com_zyvora_aihub_NativeEngine_loadModel(JNIEnv* e,jobject,jstring path,jint nctx,jobject cb){
  std::lock_guard<std::mutex> g(lock_model); emit(e,cb,"onLog","Preparing model load...");
  if(ctx){llama_free(ctx);ctx=nullptr;} if(model){llama_model_free(model);model=nullptr;} vocab=nullptr;
- const char* p=e->GetStringUTFChars(path,nullptr); auto mp=llama_model_default_params();mp.use_mmap=true;model=llama_model_load_from_file(p,mp);e->ReleaseStringUTFChars(path,p);
+ const char* p=e->GetStringUTFChars(path,nullptr); auto mp=llama_model_default_params();model=llama_model_load_from_file(p,mp);e->ReleaseStringUTFChars(path,p);
  if(!model){emit(e,cb,"onLog","ERROR: GGUF model load failed");return JNI_FALSE;}
  auto cp=llama_context_default_params();cp.n_ctx=(uint32_t)nctx;cp.n_batch=std::min((uint32_t)512,(uint32_t)nctx);
  cp.n_threads=std::max(2u,std::thread::hardware_concurrency()>2?std::thread::hardware_concurrency()-1:2u);cp.n_threads_batch=cp.n_threads;
