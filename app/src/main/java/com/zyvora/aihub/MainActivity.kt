@@ -54,16 +54,39 @@ class MainActivity : Activity() {
             orientation = 1
             setPadding(20, 16, 20, 12)
         }
-        header.addView(TextView(this).apply {
-            text = "ZYVORA AI HUB"
-            textSize = 23f
+        val brandRow = LinearLayout(this).apply {
+            orientation = 0
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brandRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_zyvora)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(54), dp(54)))
+        val brandText = LinearLayout(this).apply {
+            orientation = 1
+            setPadding(dp(12), 0, 0, 0)
+        }
+        brandText.addView(TextView(this).apply {
+            text = "ZYVORA"
+            textSize = 24f
+            letterSpacing = 0.12f
             setTextColor(Color.WHITE)
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         })
-        header.addView(TextView(this).apply {
-            text = "LOCAL INTELLIGENCE  /  OFFLINE"
+        brandText.addView(TextView(this).apply {
+            text = "AI HUB  •  LOCAL INTELLIGENCE"
             textSize = 10f
+            letterSpacing = 0.08f
             setTextColor(cyan)
+        })
+        brandRow.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(brandRow)
+        header.addView(TextView(this).apply {
+            text = "OFFLINE AI WORKSPACE"
+            textSize = 9f
+            letterSpacing = 0.16f
+            setTextColor(Color.rgb(116, 145, 172))
+            setPadding(dp(4), dp(5), 0, dp(8))
         })
         status = TextView(this).apply {
             text = "No model loaded"
@@ -96,6 +119,8 @@ class MainActivity : Activity() {
         showPage("Chat")
         addLog("Application started.")
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun title(value: String, subtitle: String? = null) {
         page.removeAllViews()
