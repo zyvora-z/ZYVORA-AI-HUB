@@ -5,9 +5,16 @@ import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -16,391 +23,340 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private val bg = Color.rgb(7, 17, 32)
-    private val panel = Color.rgb(15, 30, 50)
-    private val cyan = Color.rgb(0, 200, 255)
+    private val prefs by lazy { getSharedPreferences("zyvora_hub", MODE_PRIVATE) }
+    private val bg = Color.rgb(13, 17, 23)
+    private val surface = Color.rgb(25, 30, 38)
+    private val surface2 = Color.rgb(33, 39, 49)
+    private val accent = Color.rgb(16, 163, 127)
+    private val white = Color.rgb(236, 239, 243)
+    private val muted = Color.rgb(155, 165, 178)
+    private val fa = Locale.getDefault().language == "fa"
+    private val rtl get() = if (fa) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
     private lateinit var root: LinearLayout
-    private lateinit var page: LinearLayout
+    private lateinit var body: LinearLayout
     private lateinit var status: TextView
-    private lateinit var chat: TextView
-    private lateinit var thinkingView: TextView
-    private lateinit var input: EditText
-    private lateinit var logsView: TextView
-    private lateinit var modelInfo: TextView
+    private lateinit var chatArea: LinearLayout
+    private lateinit var chatScroll: ScrollView
+    private lateinit var promptInput: EditText
+    private lateinit var modelLabel: TextView
+    private lateinit var logsLabel: TextView
+    private var currentPage = "Chat"
     private var loaded = false
     private var generating = false
-    private var modelName = "No model selected"
-    private var mode = "Fast"
-    private var contextSize = 2048
-    private var maxTokens = 96
+    private var modelPath = ""
+    private var modelName = ""
+    private var mode = "Balanced"
+    private var maxTokens = 192
     private var showThinking = true
     private var inThinking = false
     private val streamBuffer = StringBuilder()
     private val logLines = mutableListOf<String>()
-
+    private val messages = mutableListOf<Pair<String,String>>()
     private val callbacks = object : NativeCallbacks {
-        override fun onToken(token: String) {
-            runOnUiThread { consumeToken(token) }
-        }
+        override fun onToken(token: String) { runOnUiThread { consumeToken(token) } }
         override fun onLog(message: String) { addLog(message) }
     }
 
+    private fun s(en: String, faText: String) = if (fa) faText else en
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        root = LinearLayout(this).apply { orientation = 1; setBackgroundColor(bg) }
-        val header = LinearLayout(this).apply {
-            orientation = 1
-            setPadding(20, 16, 20, 12)
+        window.decorView.layoutDirection = rtl
+        modelPath = prefs.getString("model_path", "") ?: ""
+        modelName = prefs.getString("model_name", "") ?: ""
+        mode = prefs.getString("mode", "Balanced") ?: "Balanced"
+        loadHistory()
+        buildShell()
+        showPage("Chat")
+        addLog("ZYVORA AI Hub initialized • locale=${Locale.getDefault().language}")
+        if (modelPath.isNotBlank() && File(modelPath).exists()) {
+            status.text = s("Saved model found • tap Load", "مدل ذخیره‌شده پیدا شد • بارگذاری را بزن")
+        } else if (modelPath.isNotBlank()) {
+            status.text = s("Previous model path unavailable • choose it again", "مسیر مدل قبلی در دسترس نیست • دوباره انتخابش کن")
         }
-        val brandRow = LinearLayout(this).apply {
-            orientation = 0
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        brandRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_zyvora)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(54), dp(54)))
-        val brandText = LinearLayout(this).apply {
-            orientation = 1
-            setPadding(dp(12), 0, 0, 0)
-        }
-        brandText.addView(TextView(this).apply {
-            text = "ZYVORA"
-            textSize = 24f
-            letterSpacing = 0.12f
-            setTextColor(Color.WHITE)
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        })
-        brandText.addView(TextView(this).apply {
-            text = "AI HUB  •  LOCAL INTELLIGENCE"
-            textSize = 10f
-            letterSpacing = 0.08f
-            setTextColor(cyan)
-        })
-        brandRow.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(brandRow)
-        header.addView(TextView(this).apply {
-            text = "OFFLINE AI WORKSPACE"
-            textSize = 9f
-            letterSpacing = 0.16f
-            setTextColor(Color.rgb(116, 145, 172))
-            setPadding(dp(4), dp(5), 0, dp(8))
-        })
-        status = TextView(this).apply {
-            text = "No model loaded"
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setPadding(12, 10, 12, 10)
-            setBackgroundColor(panel)
-        }
-        header.addView(status)
-        root.addView(header)
-        page = LinearLayout(this).apply {
-            orientation = 1
-            setPadding(16, 8, 16, 8)
-        }
-        root.addView(page, LinearLayout.LayoutParams(-1, 0, 1f))
-        val nav = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            setBackgroundColor(panel)
-        }
-        listOf("Chat", "Models", "Logs", "Settings").forEach { label ->
-            nav.addView(Button(this).apply {
-                text = label
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setOnClickListener { showPage(label) }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
+    private fun dp(v:Int)= (v*resources.displayMetrics.density).toInt()
+    private fun shape(color:Int, radius:Float=18f, stroke:Int=0): GradientDrawable =
+        GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat(); if(stroke!=0) setStroke(dp(1),stroke) }
+    private fun text(value:String,size:Float=14f,color:Int=white,bold:Boolean=false):TextView =
+        TextView(this).apply { text=value; textSize=size; setTextColor(color); if(bold)setTypeface(null,Typeface.BOLD); setPadding(dp(2),dp(3),dp(2),dp(3)); textDirection=View.TEXT_DIRECTION_FIRST_STRONG }
+    private fun label(value:String,size:Float=14f,color:Int=white,bold:Boolean=false)=text(value,size,color,bold)
+    private fun button(value:String, action:()->Unit, primary:Boolean=false):TextView =
+        TextView(this).apply { text=value; textSize=13f; gravity=Gravity.CENTER; setTextColor(white); setPadding(dp(15),dp(12),dp(15),dp(12)); background=shape(if(primary) accent else surface2,14f); setOnClickListener{action()} }
+    private fun card():LinearLayout=LinearLayout(this).apply { orientation=1; setPadding(dp(15),dp(14),dp(15),dp(14)); background=shape(surface,18f); layoutDirection=rtl }
+    private fun gap(h:Int)=View(this).apply { layoutParams=LinearLayout.LayoutParams(1,dp(h)) }
+
+    private fun buildShell(){
+        root=LinearLayout(this).apply{orientation=1;setBackgroundColor(bg);layoutDirection=rtl}
+        val top=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(18),dp(12),dp(18),dp(10))}
+        val mark=TextView(this).apply{ text="✳";textSize=30f;gravity=Gravity.CENTER;setTextColor(accent);background=shape(surface2,15f);layoutParams=LinearLayout.LayoutParams(dp(46),dp(46)) }
+        top.addView(mark)
+        val brand=LinearLayout(this).apply{orientation=1;setPadding(dp(11),0,0,0)}
+        brand.addView(label("ZYVORA",19f,white,true))
+        brand.addView(label("AI WORKSPACE",9f,muted,true))
+        top.addView(brand,LinearLayout.LayoutParams(0,-2,1f))
+        top.addView(button("＋", {newChat()},false).apply{textSize=20f;setPadding(dp(12),dp(7),dp(12),dp(7))})
+        root.addView(top)
+        status=label(s("No model loaded","مدلی بارگذاری نشده"),11f,muted)
+        status.setPadding(dp(20),dp(4),dp(20),dp(8))
+        root.addView(status)
+        body=LinearLayout(this).apply{orientation=1;setPadding(dp(14),dp(4),dp(14),dp(8));layoutDirection=rtl}
+        root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
+        val nav=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER;setPadding(dp(7),dp(8),dp(7),dp(8));backgroundColor=surface;layoutDirection=rtl}
+        listOf("Chat","Models","History","Settings").forEach { p ->
+            nav.addView(TextView(this).apply{
+                text=when(p){"Chat"->s("Chat","گفتگو");"Models"->s("Models","مدل‌ها");"History"->s("History","تاریخچه");else->s("Settings","تنظیمات")}
+                textSize=11f;gravity=Gravity.CENTER;setTextColor(white);setPadding(dp(4),dp(12),dp(4),dp(12))
+                setOnClickListener{showPage(p)}
+            },LinearLayout.LayoutParams(0,-2,1f))
         }
         root.addView(nav)
         setContentView(root)
-        showPage("Chat")
-        addLog("Application started.")
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun title(value: String, subtitle: String? = null) {
-        page.removeAllViews()
-        page.addView(TextView(this).apply {
-            text = value
-            textSize = 21f
-            setTextColor(Color.WHITE)
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setPadding(0, 4, 0, 4)
-        })
-        if (subtitle != null) page.addView(TextView(this).apply {
-            text = subtitle
-            textSize = 12f
-            setTextColor(cyan)
-            setPadding(0, 0, 0, 12)
-        })
+    private fun showPage(name:String){
+        currentPage=name;body.removeAllViews()
+        when(name){
+            "Chat"->chatPage()
+            "Models"->modelsPage()
+            "History"->historyPage()
+            else->settingsPage()
+        }
+    }
+    private fun heading(title:String,sub:String){
+        body.addView(label(title,22f,white,true));body.addView(label(sub,11f,muted));body.addView(gap(12))
     }
 
-    private fun showPage(name: String) {
-        when (name) {
-            "Chat" -> {
-                title("Chat", "Private  •  Local  •  Offline")
-                val sc = ScrollView(this)
-                val transcript = LinearLayout(this).apply { orientation = 1 }
-                thinkingView = TextView(this).apply {
-                    text = ""
-                    textSize = 12f
-                    setTextColor(Color.rgb(130, 180, 205))
-                    setPadding(12, 10, 12, 10)
-                    setBackgroundColor(panel)
-                    visibility = View.GONE
-                }
-                chat = TextView(this).apply {
-                    text = "Welcome to ZYVORA AI Hub. Select a GGUF model to begin."
-                    textSize = 15f
-                    setTextColor(Color.WHITE)
-                    setPadding(12, 14, 12, 14)
-                }
-                transcript.addView(thinkingView)
-                transcript.addView(chat)
-                sc.addView(transcript)
-                page.addView(sc, LinearLayout.LayoutParams(-1, 0, 1f))
-                input = EditText(this).apply {
-                    hint = "Message your local model"
-                    setTextColor(Color.WHITE)
-                    setHintTextColor(Color.GRAY)
-                    setSingleLine(false)
-                }
-                page.addView(input)
-                val actions = LinearLayout(this).apply { orientation = 0 }
-                actions.addView(Button(this).apply {
-                    text = "SEND"
-                    setOnClickListener { sendMessage() }
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                actions.addView(Button(this).apply {
-                    text = "STOP"
-                    setOnClickListener { stopGeneration() }
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                page.addView(actions)
-            }
-            "Models" -> {
-                title("Model Library", "Load a local GGUF model")
-                modelInfo = TextView(this).apply {
-                    text = modelName
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    setPadding(12, 16, 12, 16)
-                    setBackgroundColor(panel)
-                }
-                page.addView(modelInfo)
-                page.addView(Button(this).apply {
-                    text = "SELECT GGUF MODEL"
-                    setOnClickListener {
-                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "*/*"
-                        }, 41)
+    private fun chatPage(){
+        heading(s("How can I help?","چطور می‌تونم کمکت کنم؟"),s("Your private AI. Runs on your device.","هوش مصنوعی خصوصی؛ روی دستگاه خودت اجرا می‌شود."))
+        val statusCard=card()
+        statusCard.addView(label(if(modelName.isBlank())s("No model selected","مدلی انتخاب نشده") else modelName,13f,white,true))
+        statusCard.addView(label(if(loaded)s("● Model ready","● مدل آماده است") else s("Select or download a GGUF model","یک مدل GGUF انتخاب یا دانلود کن"),11f,if(loaded)accent else muted))
+        body.addView(statusCard)
+        chatScroll=ScrollView(this).apply{fillViewport=true}
+        chatArea=LinearLayout(this).apply{orientation=1;setPadding(0,dp(12),0,dp(12));layoutDirection=rtl}
+        chatScroll.addView(chatArea)
+        body.addView(chatScroll,LinearLayout.LayoutParams(-1,0,1f))
+        if(messages.isEmpty()) addWelcome() else messages.forEach{(role,msg)->addBubble(role,msg,false)}
+        val composer=LinearLayout(this).apply{orientation=1;setPadding(dp(10),dp(8),dp(10),dp(8));background=shape(surface,20f)}
+        promptInput=EditText(this).apply{
+            hint=s("Message ZYVORA…","پیام به ZYVORA…");setTextColor(white);setHintTextColor(muted);textSize=15f
+            setBackgroundColor(Color.TRANSPARENT);minLines=1;maxLines=5;gravity=Gravity.TOP or Gravity.START;layoutDirection=rtl
+        }
+        composer.addView(promptInput,LinearLayout.LayoutParams(-1,-2))
+        val actions=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL}
+        actions.addView(label(mode,11f,muted),LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(button(s("Stop","توقف"),{stopGeneration()}))
+        actions.addView(View(this).apply{layoutParams=LinearLayout.LayoutParams(dp(6),1)})
+        actions.addView(button("↑",{sendMessage()},true).apply{textSize=20f})
+        composer.addView(actions)
+        body.addView(composer)
+    }
+
+    private fun addWelcome(){
+        val c=card();c.addView(label(s("Welcome to ZYVORA AI","به ZYVORA AI خوش آمدی"),16f,white,true))
+        c.addView(label(s("Choose a local model or get a recommendation from Hugging Face to start chatting.","برای شروع، یک مدل محلی انتخاب کن یا از Hugging Face پیشنهاد مدل بگیر."),13f,muted))
+        chatArea.addView(c)
+    }
+    private fun addBubble(role:String,content:String,save:Boolean=true){
+        val isUser=role=="user"
+        val wrap=LinearLayout(this).apply{orientation=1;gravity=if(isUser)Gravity.END else Gravity.START;setPadding(0,dp(5),0,dp(5))}
+        val bubble=LinearLayout(this).apply{orientation=1;setPadding(dp(13),dp(10),dp(13),dp(8));background=shape(if(isUser)Color.rgb(35,52,59) else surface,17f);layoutDirection=rtl}
+        bubble.addView(label(if(isUser)s("You","شما") else "ZYVORA",10f,if(isUser)accent else muted,true))
+        val contentView=label(content,14f,white)
+        bubble.addView(contentView)
+        val tools=LinearLayout(this).apply{gravity=Gravity.END}
+        tools.addView(button(s("Copy","کپی"),{copy(content)},false).apply{ textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5)) })
+        bubble.addView(tools)
+        wrap.addView(bubble,LinearLayout.LayoutParams(-2,-2).apply{width= if(resources.displayMetrics.widthPixels<700) (resources.displayMetrics.widthPixels*0.84).toInt() else dp(520)})
+        chatArea.addView(wrap)
+        if(save){messages.add(role to content);saveHistory()}
+        chatScroll.post{chatScroll.fullScroll(View.FOCUS_DOWN)}
+    }
+    private fun addAssistantStreaming(){
+        val wrap=LinearLayout(this).apply{orientation=1;gravity=Gravity.START;setPadding(0,dp(5),0,dp(5))}
+        val bubble=LinearLayout(this).apply{orientation=1;setPadding(dp(13),dp(10),dp(13),dp(10));background=shape(surface,17f)}
+        bubble.addView(label("ZYVORA",10f,accent,true))
+        val answer=label("",14f,white);answer.tag="stream_answer";bubble.addView(answer)
+        chatArea.addView(wrap.apply{addView(bubble)})
+    }
+    private fun appendAnswer(v:String){
+        val t=findViewByTagDeep(chatArea,"stream_answer") as? TextView ?: return
+        t.append(v);chatScroll.post{chatScroll.fullScroll(View.FOCUS_DOWN)}
+    }
+    private fun findViewByTagDeep(v:View,tag:String):View?{
+        if(v.tag==tag)return v
+        if(v is android.view.ViewGroup)for(i in 0 until v.childCount)findViewByTagDeep(v.getChildAt(i),tag)?.let{return it}
+        return null
+    }
+
+    private fun modelsPage(){
+        heading(s("Model library","کتابخانه مدل‌ها"),s("Find, download and run GGUF models locally.","مدل‌های GGUF را پیدا، دانلود و محلی اجرا کن."))
+        val active=card();active.addView(label(s("ACTIVE MODEL","مدل فعال"),10f,accent,true))
+        modelLabel=label(if(modelName.isBlank())s("No model selected","مدلی انتخاب نشده") else modelName,14f,white,true);active.addView(modelLabel)
+        active.addView(label(modelPath,10f,muted))
+        active.addView(gap(8))
+        active.addView(button(s("Load saved model","بارگذاری مدل ذخیره‌شده"),{loadSavedModel()},true))
+        body.addView(active);body.addView(gap(10))
+        body.addView(button(s("Browse GGUF on device","انتخاب فایل GGUF از دستگاه"),{pickModel()},false))
+        body.addView(gap(8))
+        body.addView(button(s("Recommend models from Hugging Face","پیشنهاد خودکار مدل از Hugging Face"),{recommendModels()},true))
+        body.addView(gap(8))
+        body.addView(label(s("Known locations","مسیرهای شناخته‌شده"),13f,white,true))
+        val paths=listOf("/storage/emulated/0/ZYVORA/AI/models","/storage/emulated/0/Download","/storage/emulated/0/Downloads",filesDir.absolutePath)
+        paths.forEach{p->val f=File(p);if(f.exists()){f.listFiles()?.filter{it.isFile&&it.extension.equals("gguf",true)}?.forEach{file->
+            body.addView(button(file.name+" • "+(file.length()/1024/1024)+" MB",{importLocal(file)},false));body.addView(gap(5))
+        }}}
+        body.addView(gap(8));body.addView(label(s("Hugging Face downloads need an internet connection. Very large models may exceed your phone's memory.","دانلود از Hugging Face به اینترنت نیاز دارد. مدل‌های خیلی بزرگ ممکن است از حافظه گوشی بیشتر باشند."),11f,muted))
+    }
+
+    private fun pickModel(){
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/octet-stream";addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)},41)
+    }
+    private fun importLocal(file:File){
+        if(!file.exists())return
+        modelPath=file.absolutePath;modelName=file.name
+        prefs.edit().putString("model_path",modelPath).putString("model_name",modelName).apply()
+        loadSavedModel()
+    }
+    private fun loadSavedModel(){
+        val f=File(modelPath)
+        if(!f.exists()){status.text=s("Model file not found. Select it again.","فایل مدل پیدا نشد؛ دوباره انتخابش کن.");return}
+        status.text=s("Loading model…","در حال بارگذاری مدل…")
+        worker.execute{
+            val ok=NativeEngine.loadModel(f.absolutePath,2048,callbacks)
+            runOnUiThread{loaded=ok;status.text=if(ok)s("Model ready • offline","مدل آماده است • آفلاین") else s("Model load failed","بارگذاری مدل ناموفق بود");if(currentPage=="Models")showPage("Models")}
+        }
+    }
+    private fun recommendModels(){
+        status.text=s("Searching Hugging Face…","در حال جست‌وجو در Hugging Face…")
+        worker.execute{
+            try{
+                val list=HuggingFaceClient.recommend()
+                runOnUiThread{
+                    status.text=s("Hugging Face recommendations","پیشنهادهای Hugging Face")
+                    val box=LinearLayout(this).apply{orientation=1;setPadding(dp(12),dp(12),dp(12),dp(12));background=shape(surface,18f)}
+                    list.forEach{m->
+                        box.addView(label(m.name,14f,white,true));box.addView(label(m.repo,10f,muted))
+                        box.addView(button(s("View GGUF files","نمایش فایل‌های GGUF"),{showHfFiles(m.repo)},true));box.addView(gap(8))
                     }
-                })
-                page.addView(Button(this).apply {
-                    text = "OPEN CHAT"
-                    setOnClickListener { showPage("Chat") }
-                })
-                page.addView(TextView(this).apply {
-                    text = "Models stay on this device. The selected file is copied into the app cache before loading."
-                    textSize = 12f
-                    setTextColor(Color.LTGRAY)
-                    setPadding(4, 16, 4, 4)
-                })
-            }
-            "Logs" -> {
-                title("Runtime Logs", "Kotlin  •  JNI  •  llama.cpp")
-                logsView = TextView(this).apply {
-                    text = logLines.joinToString("\n")
-                    textSize = 12f
-                    setTextColor(Color.rgb(190, 220, 235))
-                    setPadding(12, 12, 12, 12)
+                    body.removeAllViews();body.addView(label(s("Recommended models","مدل‌های پیشنهادی"),20f,white,true))
+                    val sc=ScrollView(this);sc.addView(box);body.addView(sc)
+                    body.addView(button(s("Back to models","بازگشت به مدل‌ها"),{showPage("Models")}))
                 }
-                val sc = ScrollView(this)
-                sc.addView(logsView)
-                page.addView(sc, LinearLayout.LayoutParams(-1, 0, 1f))
-                page.addView(Button(this).apply {
-                    text = "CLEAR LOGS"
-                    setOnClickListener { logLines.clear(); logsView.text = "" }
-                })
-            }
-            "Settings" -> settings()
+            }catch(e:Exception){addLog("Hugging Face search failed: ${e.message}");runOnUiThread{status.text=s("Hugging Face unavailable. Check your connection.","Hugging Face در دسترس نیست؛ اینترنت را بررسی کن.")}}
+        }
+    }
+    private fun showHfFiles(repo:String){
+        status.text=s("Reading repository…","در حال خواندن مخزن…")
+        worker.execute{
+            try{
+                val files=HuggingFaceClient.ggufFiles(repo)
+                runOnUiThread{
+                    body.removeAllViews();body.addView(label(repo,15f,accent,true))
+                    val sc=ScrollView(this);val list=LinearLayout(this).apply{orientation=1}
+                    files.forEach{f->list.addView(button(f.name+" • "+f.sizeLabel,{downloadModel(repo,f.name)},false));list.addView(gap(6))}
+                    sc.addView(list);body.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
+                    body.addView(button(s("Back","بازگشت"),{recommendModels()}))
+                }
+            }catch(e:Exception){runOnUiThread{status.text="HF: ${e.message}"}}
+        }
+    }
+    private fun downloadModel(repo:String,file:String){
+        status.text=s("Downloading model…","در حال دانلود مدل…")
+        worker.execute{
+            try{
+                val dest=File(filesDir,"models").apply{mkdirs()}
+                val target=File(dest,file)
+                HuggingFaceClient.download(repo,file,target){done,total->runOnUiThread{status.text=if(total>0)s("Downloading ${done/1024/1024} / ${total/1024/1024} MB","دانلود ${done/1024/1024} / ${total/1024/1024} مگابایت") else s("Downloaded ${done/1024/1024} MB","دانلود شده ${done/1024/1024} مگابایت")}}
+                runOnUiThread{modelPath=target.absolutePath;modelName=file;prefs.edit().putString("model_path",modelPath).putString("model_name",modelName).apply();status.text=s("Download complete • loading model","دانلود کامل شد • بارگذاری مدل");loadSavedModel()}
+            }catch(e:Exception){addLog("Model download error: ${e.message}");runOnUiThread{status.text=s("Download failed: ${e.message}","خطا در دانلود: ${e.message}")}}
         }
     }
 
-    private fun settings() {
-        title("Settings", "Inference controls")
-        page.addView(TextView(this).apply {
-            text = "Performance mode"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-        })
-        val modes = listOf("Fast", "Balanced", "Deep", "Auto")
-        val spinner = Spinner(this)
-        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, modes)
-        spinner.setSelection(modes.indexOf(mode).coerceAtLeast(0))
-        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                mode = modes[position]
-                maxTokens = when (mode) { "Fast" -> 96; "Balanced" -> 192; "Deep" -> 384; else -> 192 }
-                addLog("Mode changed: $mode; output limit=$maxTokens")
-            }
+    private fun historyPage(){
+        heading(s("Your conversations","گفتگوهای شما"),s("Saved locally on this device.","به‌صورت محلی روی همین دستگاه ذخیره می‌شوند."))
+        if(messages.isEmpty()){body.addView(label(s("No conversation history yet.","هنوز تاریخچه‌ای وجود ندارد."),13f,muted));return}
+        val sc=ScrollView(this);val list=LinearLayout(this).apply{orientation=1}
+        messages.chunked(2).forEachIndexed{idx,pair->
+            val last=pair.last()
+            val c=card();c.addView(label(last.second.take(120).ifBlank{"…"},13f,white))
+            c.addView(button(s("Copy message","کپی پیام"),{copy(last.second)},false))
+            list.addView(c);list.addView(gap(7))
         }
-        page.addView(spinner)
-        page.addView(TextView(this).apply {
-            text = "Context: $contextSize tokens (current device profile)"
-            setTextColor(Color.LTGRAY)
-            setPadding(0, 14, 0, 8)
-        })
-        page.addView(CheckBox(this).apply {
-            text = "Show model Thinking"
-            setTextColor(Color.WHITE)
-            isChecked = showThinking
-            setOnCheckedChangeListener { _, checked ->
-                showThinking = checked
-                if (!checked) thinkingViewIfAvailable()?.visibility = View.GONE
-                addLog("Thinking display: $checked")
-            }
-        })
-        page.addView(TextView(this).apply {
-            text = "Advanced sampler and hardware tuning will be exposed after device validation."
-            setTextColor(Color.GRAY)
-            textSize = 12f
-            setPadding(0, 18, 0, 0)
-        })
+        sc.addView(list);body.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
+        body.addView(button(s("Clear history","پاک کردن تاریخچه"),{messages.clear();saveHistory();showPage("History")}))
+    }
+    private fun settingsPage(){
+        heading(s("Settings","تنظیمات"),s("Personalize local inference.","تنظیم اجرای مدل محلی."))
+        val c=card();c.addView(label(s("Response mode","حالت پاسخ"),14f,white,true))
+        val modes=listOf("Fast","Balanced","Deep","Auto")
+        modes.forEach{m->c.addView(button((if(mode==m)"✓  " else "")+m,{mode=m;maxTokens=when(m){"Fast"->96;"Deep"->384;"Auto"->192;else->192};prefs.edit().putString("mode",mode).apply();showPage("Settings")},mode==m));c.addView(gap(5))}
+        body.addView(c);body.addView(gap(10))
+        val think=CheckBox(this).apply{text=s("Show Thinking when model emits it","نمایش Thinking در صورت خروجی مدل");setTextColor(white);isChecked=showThinking;buttonTintList=android.content.res.ColorStateList.valueOf(accent);setOnCheckedChangeListener{_,v->showThinking=v}}
+        body.addView(think)
+        body.addView(gap(12))
+        val support=card();support.addView(label(s("ZYVORA SUPPORT","پشتیبانی ZYVORA"),11f,accent,true))
+        support.addView(label("zyvoraoffical0@gmail.com",14f,white));support.addView(button(s("Copy support email","کپی ایمیل"),{copy("zyvoraoffical0@gmail.com")}))
+        support.addView(label("@zyvora_support",14f,white));support.addView(button(s("Copy support ID","کپی آیدی پشتیبانی"),{copy("@zyvora_support")}))
+        support.addView(label("Build. Create. Innovate.",11f,muted))
+        body.addView(support)
     }
 
-    private fun thinkingViewIfAvailable(): TextView? = if (::thinkingView.isInitialized) thinkingView else null
-
-    private fun addLog(message: String) {
-        val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        val line = "[$stamp] $message"
-        runOnUiThread {
-            logLines.add(line)
-            if (logLines.size > 500) logLines.removeAt(0)
-            if (::logsView.isInitialized) logsView.text = logLines.joinToString("\n")
+    private fun sendMessage(){
+        val q=promptInput.text.toString().trim();if(q.isEmpty())return
+        if(!loaded){status.text=s("Load a real GGUF model first.","اول یک مدل واقعی GGUF بارگذاری کن.");return}
+        if(generating)return
+        promptInput.setText("");addBubble("user",q);addAssistantStreaming()
+        generating=true;status.text=s("Generating locally…","تولید پاسخ روی دستگاه…")
+        inThinking=false;streamBuffer.setLength(0)
+        val system=if(fa)"تو ZYVORA AI هستی. همیشه به زبان فارسی پاسخ بده. پاسخ دقیق، مفید و روشن بده." else "You are ZYVORA AI. Always answer in English. Be accurate, useful and clear."
+        val history=messages.takeLast(12).joinToString(""){(r,t)->"<|im_start|>${if(r=="user")"user" else "assistant"}\n$t<|im_end|>\n"}
+        val prompt="<|im_start|>system\n$system<|im_end|>\n"+history+"<|im_start|>assistant\n"
+        val finalPrompt=if(mode=="Fast")prompt.replace("<|im_start|>assistant\n","<|im_start|>assistant\n/no_think\n") else prompt
+        worker.execute{
+            try{
+                val result=NativeEngine.generate(finalPrompt,maxTokens,callbacks)
+                runOnUiThread{
+                    flushStream();generating=false;status.text=s("Ready • local inference","آماده • اجرای محلی")
+                    val answer=findViewByTagDeep(chatArea,"stream_answer") as? TextView
+                    val value=answer?.text?.toString().orEmpty()
+                    if(value.isNotBlank()){messages.add("assistant" to value);saveHistory()}
+                    else if(result.isBlank())appendAnswer(s("[No response returned]","[پاسخی دریافت نشد]"))
+                }
+            }catch(e:Exception){addLog("Generation error: ${e.message}");runOnUiThread{flushStream();generating=false;status.text=s("Generation failed","تولید پاسخ ناموفق بود")}}
         }
     }
-
-    private fun consumeToken(token: String) {
+    private fun consumeToken(token:String){
         streamBuffer.append(token)
-        while (streamBuffer.isNotEmpty()) {
-            val text = streamBuffer.toString()
-            val marker = if (inThinking) "</think>" else "<think>"
-            val idx = text.indexOf(marker)
-            if (idx >= 0) {
-                appendVisible(text.substring(0, idx), inThinking)
-                streamBuffer.delete(0, idx + marker.length)
-                inThinking = !inThinking
-                addLog(if (inThinking) "Thinking section detected." else "Thinking section completed.")
-                continue
-            }
-            val keep = marker.length - 1
-            if (streamBuffer.length > keep) {
-                val count = streamBuffer.length - keep
-                appendVisible(streamBuffer.substring(0, count), inThinking)
-                streamBuffer.delete(0, count)
-            }
+        while(streamBuffer.isNotEmpty()){
+            val t=streamBuffer.toString();val marker=if(inThinking)"</think>" else "<think>";val i=t.indexOf(marker)
+            if(i>=0){val part=t.substring(0,i);if(inThinking&&showThinking)appendAnswer(part) else if(!inThinking)appendAnswer(part);streamBuffer.delete(0,i+marker.length);inThinking=!inThinking;addLog(if(inThinking)"Thinking started" else "Thinking ended");continue}
+            val keep=marker.length-1
+            if(streamBuffer.length>keep){val n=streamBuffer.length-keep;val part=streamBuffer.substring(0,n);if(!inThinking)appendAnswer(part);else if(showThinking)appendAnswer(part);streamBuffer.delete(0,n)}
             break
         }
     }
-
-    private fun appendVisible(value: String, thinking: Boolean) {
-        if (value.isEmpty()) return
-        if (thinking) {
-            if (showThinking && ::thinkingView.isInitialized) {
-                thinkingView.visibility = View.VISIBLE
-                thinkingView.append(value)
-            }
-        } else if (::chat.isInitialized) chat.append(value)
-    }
-
-    private fun flushStream() {
-        if (streamBuffer.isNotEmpty()) {
-            appendVisible(streamBuffer.toString(), inThinking)
-            streamBuffer.setLength(0)
-        }
-        inThinking = false
-    }
-
-    private fun sendMessage() {
-        val question = input.text.toString().trim()
-        if (question.isEmpty()) return
-        if (!loaded) { status.text = "Load a GGUF model first"; return }
-        if (generating) { status.text = "A response is already running"; return }
-        input.setText("")
-        chat.append("\n\nYou: $question\n\nZYVORA: ")
-        thinkingView.text = ""
-        thinkingView.visibility = View.GONE
-        streamBuffer.setLength(0)
-        inThinking = false
-        generating = true
-        status.text = "Generating locally..."
-        addLog("Prompt submitted. Mode=$mode")
-        val userText = if (mode == "Fast") "$question /no_think" else question
-        val prompt = "<|im_start|>user\n$userText<|im_end|>\n<|im_start|>assistant\n"
-        worker.execute {
-            try {
-                val result = NativeEngine.generate(prompt, maxTokens, callbacks)
-                runOnUiThread {
-                    flushStream()
-                    generating = false
-                    status.text = "Ready • Local inference"
-                    if (result.isBlank()) chat.append("\n[No text returned]")
-                }
-            } catch (error: Exception) {
-                addLog("Generation exception: ${error.message}")
-                runOnUiThread { flushStream(); generating = false; status.text = "Generation error" }
-            }
-        }
-    }
-
-    private fun stopGeneration() {
-        if (!generating) return
-        NativeEngine.stop()
-        status.text = "Stopping generation..."
-        addLog("Stop requested by user.")
-    }
-
+    private fun flushStream(){if(streamBuffer.isNotEmpty()){if(!inThinking)appendAnswer(streamBuffer.toString());else if(showThinking)appendAnswer(streamBuffer.toString());streamBuffer.setLength(0)};inThinking=false}
+    private fun newChat(){if(generating)return;messages.clear();saveHistory();showPage("Chat")}
+    private fun stopGeneration(){if(generating){NativeEngine.stop();status.text=s("Stopping…","در حال توقف…")}}
+    private fun copy(v:String){(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ZYVORA",v));status.text=s("Copied to clipboard","کپی شد")}
+    private fun saveHistory(){val a=JSONArray();messages.forEach{(r,t)->a.put(JSONObject().put("role",r).put("text",t))};prefs.edit().putString("history",a.toString()).apply()}
+    private fun loadHistory(){try{val a=JSONArray(prefs.getString("history","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);messages.add(o.getString("role") to o.getString("text"))}}catch(_:Exception){}}
+    private fun addLog(msg:String){val stamp=SimpleDateFormat("HH:mm:ss",Locale.US).format(Date());runOnUiThread{logLines.add("[$stamp] $msg");if(logLines.size>400)logLines.removeAt(0)}}
     @Deprecated("Deprecated in Android")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 41 || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        status.text = "Copying model..."
-        addLog("Model import started.")
-        worker.execute {
-            try {
-                val target = File(filesDir, "active-model.gguf")
-                contentResolver.openInputStream(uri)?.use { source ->
-                    target.outputStream().use { destination -> source.copyTo(destination) }
-                } ?: throw IllegalStateException("Cannot open selected file")
-                addLog("Model copied: ${target.length() / 1024 / 1024} MB")
-                runOnUiThread { status.text = "Loading model..." }
-                val success = NativeEngine.loadModel(target.absolutePath, contextSize, callbacks)
-                runOnUiThread {
-                    loaded = success
-                    modelName = if (success) "active-model.gguf • ${target.length() / 1024 / 1024} MB" else "Load failed"
-                    status.text = if (success) "Model ready • offline" else "Model load failed"
-                    if (::modelInfo.isInitialized) modelInfo.text = modelName
-                    if (::chat.isInitialized && success) chat.append("\n\n[System] Model loaded and ready.")
-                }
-                addLog(if (success) "Model load successful." else "Model load failed.")
-            } catch (error: Exception) {
-                addLog("Model import error: ${error.message}")
-                runOnUiThread { status.text = "Model error: ${error.message}" }
-            }
-        }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode!=41||resultCode!=RESULT_OK)return
+        val uri=data?.data?:return
+        try{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}catch(_:Exception){}
+        status.text=s("Importing GGUF…","در حال وارد کردن GGUF…")
+        worker.execute{try{
+            val name=uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')?.takeIf{it.endsWith(".gguf",true)}?: "imported-model.gguf"
+            val dir=File(filesDir,"models").apply{mkdirs()};val dest=File(dir,name)
+            contentResolver.openInputStream(uri)!!.use{src->dest.outputStream().use{out->src.copyTo(out)}}
+            runOnUiThread{modelPath=dest.absolutePath;modelName=dest.name;prefs.edit().putString("model_path",modelPath).putString("model_name",modelName).apply();loadSavedModel()}
+        }catch(e:Exception){runOnUiThread{status.text=s("Import failed: ${e.message}","وارد کردن ناموفق: ${e.message}")}}}
     }
-
-    override fun onDestroy() {
-        if (generating) NativeEngine.stop()
-        worker.execute { if (loaded) NativeEngine.release() }
-        worker.shutdown()
-        super.onDestroy()
-    }
+    override fun onDestroy(){super.onDestroy();if(!isChangingConfigurations){try{NativeEngine.release()}catch(_:Exception){}};worker.shutdown()}
 }
