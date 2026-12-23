@@ -84,7 +84,7 @@ class MainActivity : Activity() {
 
     private fun dp(v:Int)= (v*resources.displayMetrics.density).toInt()
     private fun shape(color:Int, radius:Float=18f, stroke:Int=0): GradientDrawable =
-        GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat(); if(stroke!=0) setStroke(dp(1),stroke) }
+        GradientDrawable().apply { setColor(color); cornerRadius=dp(radius.toInt()).toFloat(); if(stroke!=0) setStroke(dp(1),stroke) }
     private fun text(value:String,size:Float=14f,color:Int=white,bold:Boolean=false):TextView =
         TextView(this).apply { text=value; textSize=size; setTextColor(color); if(bold)setTypeface(null,Typeface.BOLD); setPadding(dp(2),dp(3),dp(2),dp(3)); textDirection=View.TEXT_DIRECTION_FIRST_STRONG }
     private fun label(value:String,size:Float=14f,color:Int=white,bold:Boolean=false)=text(value,size,color,bold)
@@ -109,7 +109,7 @@ class MainActivity : Activity() {
         root.addView(status)
         body=LinearLayout(this).apply{orientation=1;setPadding(dp(14),dp(4),dp(14),dp(8));layoutDirection=rtl}
         root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
-        val nav=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER;setPadding(dp(7),dp(8),dp(7),dp(8));backgroundColor=surface;layoutDirection=rtl}
+        val nav=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER;setPadding(dp(7),dp(8),dp(7),dp(8));setBackgroundColor(surface);layoutDirection=rtl}
         listOf("Chat","Models","History","Logs","Settings").forEach { p ->
             nav.addView(TextView(this).apply{
                 text=when(p){"Chat"->s("Chat","گفتگو");"Models"->s("Models","مدل‌ها");"History"->s("History","تاریخچه");"Logs"->s("Logs","گزارش‌ها");else->s("Settings","تنظیمات")}
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
         statusCard.addView(label(if(modelName.isBlank())s("No model selected","مدلی انتخاب نشده") else modelName,13f,white,true))
         statusCard.addView(label(if(loaded)s("● Model ready","● مدل آماده است") else s("Select or download a GGUF model","یک مدل GGUF انتخاب یا دانلود کن"),11f,if(loaded)accent else muted))
         body.addView(statusCard)
-        chatScroll=ScrollView(this).apply{fillViewport=true}
+        chatScroll=ScrollView(this).apply{isFillViewport=true}
         chatArea=LinearLayout(this).apply{orientation=1;setPadding(0,dp(12),0,dp(12));layoutDirection=rtl}
         chatScroll.addView(chatArea)
         body.addView(chatScroll,LinearLayout.LayoutParams(-1,0,1f))
