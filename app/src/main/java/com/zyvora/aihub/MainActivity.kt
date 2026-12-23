@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private val streamBuffer = StringBuilder()
     private val logLines = mutableListOf<String>()
     private val messages = mutableListOf<Pair<String,String>>()
+    private val archived = mutableListOf<List<Pair<String,String>>>()
     private val callbacks = object : NativeCallbacks {
         override fun onToken(token: String) { runOnUiThread { consumeToken(token) } }
         override fun onLog(message: String) { addLog(message) }
@@ -65,6 +66,10 @@ class MainActivity : Activity() {
         window.decorView.layoutDirection = rtl
         modelPath = prefs.getString("model_path", "") ?: ""
         modelName = prefs.getString("model_name", "") ?: ""
+        if (modelPath.isBlank()) {
+            val legacy = File(filesDir, "active-model.gguf")
+            if (legacy.exists()) { modelPath = legacy.absolutePath; modelName = legacy.name; prefs.edit().putString("model_path", modelPath).putString("model_name", modelName).apply() }
+        }
         mode = prefs.getString("mode", "Balanced") ?: "Balanced"
         loadHistory()
         buildShell()
@@ -279,16 +284,22 @@ class MainActivity : Activity() {
 
     private fun historyPage(){
         heading(s("Your conversations","گفتگوهای شما"),s("Saved locally on this device.","به‌صورت محلی روی همین دستگاه ذخیره می‌شوند."))
-        if(messages.isEmpty()){body.addView(label(s("No conversation history yet.","هنوز تاریخچه‌ای وجود ندارد."),13f,muted));return}
+        if(archived.isEmpty() && messages.isEmpty()){body.addView(label(s("No conversation history yet.","هنوز تاریخچه‌ای وجود ندارد."),13f,muted));return}
         val sc=ScrollView(this);val list=LinearLayout(this).apply{orientation=1}
-        messages.chunked(2).forEachIndexed{idx,pair->
-            val last=pair.last()
-            val c=card();c.addView(label(last.second.take(120).ifBlank{"…"},13f,white))
-            c.addView(button(s("Copy message","کپی پیام"),{copy(last.second)},false))
+        val all=archived.toMutableList()
+        if(messages.isNotEmpty()) all.add(messages.toList())
+        all.asReversed().forEachIndexed{idx,session->
+            val first=session.firstOrNull{it.first=="user"}?.second.orEmpty()
+            val count=session.count{it.first=="user"}
+            val c=card();c.addView(label(first.take(100).ifBlank{s("Conversation","گفتگو")},14f,white,true))
+            c.addView(label("$count "+s("messages","پیام"),10f,muted))
+            c.addView(button(s("Open conversation","باز کردن گفتگو"),{
+                messages.clear();messages.addAll(session);saveHistory();showPage("Chat")
+            },true))
             list.addView(c);list.addView(gap(7))
         }
         sc.addView(list);body.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
-        body.addView(button(s("Clear history","پاک کردن تاریخچه"),{messages.clear();saveHistory();showPage("History")}))
+        body.addView(button(s("Clear all history","پاک کردن همه تاریخچه"),{archived.clear();messages.clear();saveHistory();showPage("History")}))
     }
     private fun logsPage(){
         heading(s("Runtime logs","گزارش اجرای برنامه"),s("Native engine • model loading • downloads","موتور محلی • بارگذاری مدل • دانلود"))
@@ -351,11 +362,13 @@ class MainActivity : Activity() {
         }
     }
     private fun flushStream(){if(streamBuffer.isNotEmpty()){if(!inThinking)appendAnswer(streamBuffer.toString());else if(showThinking)appendAnswer(streamBuffer.toString());streamBuffer.setLength(0)};inThinking=false}
-    private fun newChat(){if(generating)return;messages.clear();saveHistory();showPage("Chat")}
+    private fun newChat(){if(generating)return;if(messages.isNotEmpty())archived.add(messages.toList());messages.clear();saveHistory();showPage("Chat")}
     private fun stopGeneration(){if(generating){NativeEngine.stop();status.text=s("Stopping…","در حال توقف…")}}
     private fun copy(v:String){(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ZYVORA",v));status.text=s("Copied to clipboard","کپی شد")}
-    private fun saveHistory(){val a=JSONArray();messages.forEach{(r,t)->a.put(JSONObject().put("role",r).put("text",t))};prefs.edit().putString("history",a.toString()).apply()}
-    private fun loadHistory(){try{val a=JSONArray(prefs.getString("history","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);messages.add(o.getString("role") to o.getString("text"))}}catch(_:Exception){}}
+    private fun encodeSession(session:List<Pair<String,String>>):JSONArray{val a=JSONArray();session.forEach{(r,t)->a.put(JSONObject().put("role",r).put("text",t))};return a}
+    private fun saveHistory(){val archive=JSONArray();archived.forEach{archive.put(encodeSession(it))};prefs.edit().putString("history",encodeSession(messages).toString()).putString("archive",archive.toString()).apply()}
+    private fun decodeSession(a:JSONArray):List<Pair<String,String>>{val out=mutableListOf<Pair<String,String>>();for(i in 0 until a.length()){val o=a.getJSONObject(i);out.add(o.getString("role") to o.getString("text"))};return out}
+    private fun loadHistory(){try{messages.addAll(decodeSession(JSONArray(prefs.getString("history","[]"))));val a=JSONArray(prefs.getString("archive","[]"));for(i in 0 until a.length())archived.add(decodeSession(a.getJSONArray(i)))}catch(_:Exception){}}
     private fun addLog(msg:String){val stamp=SimpleDateFormat("HH:mm:ss",Locale.US).format(Date());runOnUiThread{logLines.add("[$stamp] $msg");if(logLines.size>400)logLines.removeAt(0);if(::logsLabel.isInitialized && currentPage=="Logs")logsLabel.text=logLines.joinToString("\n")}}
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode!=41||resultCode!=RESULT_OK)return
