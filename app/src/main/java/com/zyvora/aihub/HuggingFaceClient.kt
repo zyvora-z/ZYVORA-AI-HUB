@@ -1,6 +1,7 @@
 package com.zyvora.aihub
 
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,8 +29,8 @@ object HuggingFaceClient {
         return out.take(8)
     }
     fun ggufFiles(repo:String):List<HfFile>{
-        val a=JSONArray(get("https://huggingface.co/api/models/$repo"))
-        val siblings=a.getJSONObject(0).optJSONArray("siblings")?:a.optJSONObject(0)?.optJSONArray("siblings")?:JSONArray()
+        val model=JSONObject(get("https://huggingface.co/api/models/$repo"))
+        val siblings=model.optJSONArray("siblings")?:JSONArray()
         val out=mutableListOf<HfFile>()
         for(i in 0 until siblings.length()){
             val o=siblings.getJSONObject(i);val name=o.optString("rfilename")
