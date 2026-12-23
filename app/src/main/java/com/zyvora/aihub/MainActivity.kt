@@ -171,7 +171,7 @@ class MainActivity : Activity() {
                     setOnClickListener {
                         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/octet-stream"
+                            type = "*/*"
                         }, 41)
                     }
                 })
@@ -350,7 +350,7 @@ class MainActivity : Activity() {
         addLog("Model import started.")
         worker.execute {
             try {
-                val target = File(cacheDir, "active-model.gguf")
+                val target = File(filesDir, "active-model.gguf")
                 contentResolver.openInputStream(uri)?.use { source ->
                     target.outputStream().use { destination -> source.copyTo(destination) }
                 } ?: throw IllegalStateException("Cannot open selected file")
