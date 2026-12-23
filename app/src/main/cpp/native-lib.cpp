@@ -4,8 +4,10 @@
 #include <mutex>
 #include <algorithm>
 #include <thread>
+#include <atomic>
+#include <chrono>
 #include "llama.h"
-static llama_model *model=nullptr; static llama_context *ctx=nullptr; static const llama_vocab *vocab=nullptr; static std::mutex lock_model;
+static llama_model *model=nullptr; static llama_context *ctx=nullptr; static const llama_vocab *vocab=nullptr; static std::mutex lock_model; static std::atomic<bool> stop_requested(false);
 static void emit(JNIEnv* e,jobject cb,const char* method,const std::string& value){
  if(!cb)return; jclass c=e->GetObjectClass(cb); if(!c)return; jmethodID m=e->GetMethodID(c,method,"(Ljava/lang/String;)V");
  if(m){jstring s=e->NewStringUTF(value.c_str());e->CallVoidMethod(cb,m,s);e->DeleteLocalRef(s);} e->DeleteLocalRef(c);if(e->ExceptionCheck())e->ExceptionClear();
@@ -30,9 +32,16 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_zyvora_aihub_NativeEngine_generate
  if(llama_decode(ctx,batch)!=0){emit(e,cb,"onLog","ERROR: prompt evaluation failed");return e->NewStringUTF("Prompt evaluation failed");}
  auto sampler=llama_sampler_chain_init(llama_sampler_chain_default_params());llama_sampler_chain_add(sampler,llama_sampler_init_greedy());
  std::string out;char piece[512];emit(e,cb,"onLog","Generation started.");
- int produced=0;for(int i=0;i<limit;i++){auto token=llama_sampler_sample(sampler,ctx,-1);if(llama_vocab_is_eog(vocab,token))break;
- int k=llama_token_to_piece(vocab,token,piece,sizeof(piece),0,true);if(k>0){std::string part(piece,k);out.append(part);emit(e,cb,"onToken",part);produced++;}
+ stop_requested.store(false); const auto started=std::chrono::steady_clock::now();
+ int produced=0;for(int i=0;i<limit && !stop_requested.load();i++){auto token=llama_sampler_sample(sampler,ctx,-1);if(llama_vocab_is_eog(vocab,token))break;
+ int k=llama_token_to_piece(vocab,token,piece,sizeof(piece),0,true);if(k>0){std::string part(piece,k);out.append(part);emit(e,cb,"onToken",part);produced++;
+ if(produced%16==0) emit(e,cb,"onLog","Generated "+std::to_string(produced)+" tokens.");}
  auto next=token;auto b=llama_batch_get_one(&next,1);if(llama_decode(ctx,b)!=0){emit(e,cb,"onLog","WARNING: decode stopped with error");break;}}
- llama_sampler_free(sampler);emit(e,cb,"onLog","Generation finished. Tokens emitted: "+std::to_string(produced));return e->NewStringUTF(out.c_str());
+ llama_sampler_free(sampler);
+ auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
+ emit(e,cb,"onLog",std::string(stop_requested.load()?"Generation stopped. ":"Generation finished. ")+"Tokens="+std::to_string(produced)+", elapsed_ms="+std::to_string(elapsed));
+ return e->NewStringUTF(out.c_str());
 }
 extern "C" JNIEXPORT void JNICALL Java_com_zyvora_aihub_NativeEngine_release(JNIEnv*,jobject){std::lock_guard<std::mutex> g(lock_model);if(ctx){llama_free(ctx);ctx=nullptr;}if(model){llama_model_free(model);model=nullptr;}vocab=nullptr;}
+
+extern "C" JNIEXPORT void JNICALL Java_com_zyvora_aihub_NativeEngine_stop(JNIEnv*,jobject){stop_requested.store(true);}
