@@ -1,6 +1,7 @@
 package com.zyvora.aihub
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.ActivityManager
 import android.os.Build
 import android.os.StatFs
@@ -79,6 +80,7 @@ class MainActivity : Activity() {
         loadHistory()
         buildShell()
         showPage("Chat")
+        showDemoNoticeIfNeeded()
         addLog("ZYVORA AI Hub initialized • locale=${Locale.getDefault().language}")
         if (modelPath.isNotBlank() && File(modelPath).exists()) {
             status.text = s("Saved model found • tap Load", "مدل ذخیره‌شده پیدا شد • بارگذاری را بزن")
@@ -150,7 +152,7 @@ class MainActivity : Activity() {
         chatArea=LinearLayout(this).apply{orientation=1;setPadding(0,dp(12),0,dp(12));layoutDirection=rtl}
         chatScroll.addView(chatArea)
         body.addView(chatScroll,LinearLayout.LayoutParams(-1,0,1f))
-        if(messages.isEmpty()) addWelcome() else messages.forEach{(role,msg)->addBubble(role,msg,false)}
+        messages.forEach{(role,msg)->addBubble(role,msg,false)}
         val composer=LinearLayout(this).apply{orientation=1;setPadding(dp(10),dp(8),dp(10),dp(8));background=shape(surface,20f)}
         promptInput=EditText(this).apply{
             hint=s("Message ZYVORA…","پیام به ZYVORA…");setTextColor(white);setHintTextColor(muted);textSize=15f
@@ -165,6 +167,35 @@ class MainActivity : Activity() {
         actions.addView(button("↑",{sendMessage()},true).apply{textSize=20f})
         composer.addView(actions)
         body.addView(composer)
+    }
+
+    private fun showDemoNoticeIfNeeded(){
+        if(prefs.getBoolean("hide_demo_notice",false)) return
+        val content=LinearLayout(this).apply{
+            orientation=1
+            setPadding(dp(22),dp(8),dp(22),0)
+            layoutDirection=rtl
+        }
+        content.addView(label(
+            s("This is a demo version. It may contain bugs or unfinished features, but it is functional and can be used. Thank you for testing ZYVORA AI Hub.",
+              "این نسخه دمو است و ممکن است باگ یا بعضی قابلیت‌های ناقص داشته باشد؛ اما قابل اجرا و استفاده است. ممنون که ZYVORA AI Hub را آزمایش می‌کنی."),
+            14f,white
+        ))
+        content.addView(gap(14))
+        val dontShow=CheckBox(this).apply{
+            text=s("Don't show this again","دیگه نمایش نده")
+            setTextColor(white)
+            buttonTintList=android.content.res.ColorStateList.valueOf(accent)
+        }
+        content.addView(dontShow)
+        AlertDialog.Builder(this)
+            .setTitle(s("Demo version","نسخه دمو"))
+            .setView(content)
+            .setPositiveButton(s("OK","تأیید")){_,_-> 
+                if(dontShow.isChecked) prefs.edit().putBoolean("hide_demo_notice",true).apply()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun addWelcome(){
