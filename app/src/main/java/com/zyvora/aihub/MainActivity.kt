@@ -377,7 +377,7 @@ class MainActivity : Activity() {
         val lastUser=messages.indexOfLast{it.first=="user"}
         if(lastUser<0)return
         val q=messages[lastUser].second
-        while(messages.size>lastUser)messages.removeAt(messages.lastIndex)
+        while(messages.size>lastUser+1)messages.removeAt(messages.lastIndex)
         saveHistory();showPage("Chat");startGeneration(q,false)
     }
     private fun editMessage(value:String){
