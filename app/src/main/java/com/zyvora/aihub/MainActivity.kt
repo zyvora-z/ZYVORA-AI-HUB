@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private lateinit var promptInput: EditText
     private lateinit var modelLabel: TextView
+    private lateinit var stopButton: TextView
+    private var responseStarted = false
     private lateinit var logsLabel: TextView
     private var currentPage = "Chat"
     private var loaded = false
@@ -157,7 +159,8 @@ class MainActivity : Activity() {
         composer.addView(promptInput,LinearLayout.LayoutParams(-1,-2))
         val actions=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL}
         actions.addView(label(mode,11f,muted),LinearLayout.LayoutParams(0,-2,1f))
-        actions.addView(button(s("Stop","توقف"),{stopGeneration()}))
+        stopButton=button(s("Stop","توقف"),{stopGeneration()}).apply { visibility=if(generating) View.VISIBLE else View.GONE }
+        actions.addView(stopButton)
         actions.addView(View(this).apply{layoutParams=LinearLayout.LayoutParams(dp(6),1)})
         actions.addView(button("↑",{sendMessage()},true).apply{textSize=20f})
         composer.addView(actions)
@@ -355,8 +358,10 @@ class MainActivity : Activity() {
         if(!loaded||generating)return
         if(addUser)addBubble("user",q)
         addAssistantStreaming()
-        generating=true;status.text=s("Generating locally…","در حال تولید پاسخ محلی…")
-        inThinking=false;streamBuffer.setLength(0)
+        generating=true
+        if(::stopButton.isInitialized) stopButton.visibility=View.VISIBLE
+        status.text=s("Generating locally…","در حال تولید پاسخ محلی…")
+        inThinking=false;responseStarted=false;streamBuffer.setLength(0)
         val system=if(fa)
             "تو ZYVORA AI هستی. فقط به درخواست فعلی کاربر پاسخ بده و زبان او را حفظ کن. پاسخ را مستقیم، دقیق و متناسب با سؤال بنویس. هیچ مقدمه کلیشه‌ای، جمع‌بندی تکراری، پیشنهاد ناخواسته، سؤال درباره رضایت کاربر یا جمله‌ای مثل «از پاسخ راضی بودید؟» اضافه نکن. متن پیام کاربر را تکرار نکن مگر لازم باشد. اگر پاسخ کامل است، همان‌جا تمام کن."
             else
@@ -369,6 +374,7 @@ class MainActivity : Activity() {
                 val result=NativeEngine.generate(finalPrompt,maxTokens,callbacks)
                 runOnUiThread{
                     flushStream();generating=false
+                    if(::stopButton.isInitialized) stopButton.visibility=View.GONE
                     status.text=s("Ready • local inference","آماده • اجرای محلی")
                     val answer=findViewByTagDeep(chatArea,"stream_answer") as? TextView
                     val value=answer?.text?.toString().orEmpty()
@@ -382,7 +388,7 @@ class MainActivity : Activity() {
                         saveHistory()
                     }
                 }
-            }catch(e:Exception){addLog("Generation error: ${e.message}");runOnUiThread{flushStream();generating=false;status.text=s("Generation failed","تولید پاسخ ناموفق بود")}}
+            }catch(e:Exception){addLog("Generation error: ${e.message}");runOnUiThread{flushStream();generating=false;if(::stopButton.isInitialized) stopButton.visibility=View.GONE;status.text=s("Generation failed","تولید پاسخ ناموفق بود")}}
         }
     }
     private fun regenerateLast(){
@@ -436,17 +442,25 @@ Please:
 5. Explain trade-offs and provide Hugging Face search terms.
 Do not claim benchmark precision without measurements."""
     }
+    private fun appendModelText(value:String){
+        if(!responseStarted){
+            val clean=value.trimStart()
+            if(clean.isEmpty()) return
+            responseStarted=true
+            appendAnswer(clean)
+        } else appendAnswer(value)
+    }
     private fun consumeToken(token:String){
         streamBuffer.append(token)
         while(streamBuffer.isNotEmpty()){
             val t=streamBuffer.toString();val marker=if(inThinking)"</think>" else "<think>";val i=t.indexOf(marker)
-            if(i>=0){val part=t.substring(0,i);if(inThinking&&showThinking)appendAnswer(part) else if(!inThinking)appendAnswer(part);streamBuffer.delete(0,i+marker.length);inThinking=!inThinking;addLog(if(inThinking)"Thinking started" else "Thinking ended");continue}
+            if(i>=0){val part=t.substring(0,i);if(inThinking&&showThinking)appendModelText(part) else if(!inThinking)appendModelText(part);streamBuffer.delete(0,i+marker.length);inThinking=!inThinking;addLog(if(inThinking)"Thinking started" else "Thinking ended");continue}
             val keep=marker.length-1
-            if(streamBuffer.length>keep){val n=streamBuffer.length-keep;val part=streamBuffer.substring(0,n);if(!inThinking)appendAnswer(part);else if(showThinking)appendAnswer(part);streamBuffer.delete(0,n)}
+            if(streamBuffer.length>keep){val n=streamBuffer.length-keep;val part=streamBuffer.substring(0,n);if(!inThinking)appendModelText(part);else if(showThinking)appendModelText(part);streamBuffer.delete(0,n)}
             break
         }
     }
-    private fun flushStream(){if(streamBuffer.isNotEmpty()){if(!inThinking)appendAnswer(streamBuffer.toString());else if(showThinking)appendAnswer(streamBuffer.toString());streamBuffer.setLength(0)};inThinking=false}
+    private fun flushStream(){if(streamBuffer.isNotEmpty()){if(!inThinking)appendModelText(streamBuffer.toString());else if(showThinking)appendModelText(streamBuffer.toString());streamBuffer.setLength(0)};inThinking=false}
     private fun newChat(){if(generating)return;if(messages.isNotEmpty())archived.add(messages.toList());messages.clear();saveHistory();showPage("Chat")}
     private fun stopGeneration(){if(generating){NativeEngine.stop();status.text=s("Stopping…","در حال توقف…")}}
     private fun copy(v:String){(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ZYVORA",v));status.text=s("Copied to clipboard","کپی شد")}
