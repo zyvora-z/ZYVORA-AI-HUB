@@ -30,7 +30,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_zyvora_aihub_NativeEngine_generate
  if(llama_tokenize(vocab,prompt.c_str(),(int32_t)prompt.size(),toks.data(),n,true,true)<0)return e->NewStringUTF("Tokenization failed");
  llama_memory_clear(llama_get_memory(ctx),true);auto batch=llama_batch_get_one(toks.data(),(int32_t)toks.size());
  if(llama_decode(ctx,batch)!=0){emit(e,cb,"onLog","ERROR: prompt evaluation failed");return e->NewStringUTF("Prompt evaluation failed");}
- auto sampler=llama_sampler_chain_init(llama_sampler_chain_default_params());llama_sampler_chain_add(sampler,llama_sampler_init_greedy());
+ auto sampler=llama_sampler_chain_init(llama_sampler_chain_default_params());
+ // Qwen instruct models perform better with controlled sampling than greedy decoding.
+ llama_sampler_chain_add(sampler,llama_sampler_init_top_k(20));
+ llama_sampler_chain_add(sampler,llama_sampler_init_top_p(0.80f,1));
+ llama_sampler_chain_add(sampler,llama_sampler_init_temp(0.70f));
+ llama_sampler_chain_add(sampler,llama_sampler_init_dist(42));
  std::string out;char piece[512];emit(e,cb,"onLog","Generation started.");
  const auto started=std::chrono::steady_clock::now();
  int produced=0;for(int i=0;i<limit && !stop_requested.load();i++){auto token=llama_sampler_sample(sampler,ctx,-1);if(llama_vocab_is_eog(vocab,token))break;
