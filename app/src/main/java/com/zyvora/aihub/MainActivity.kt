@@ -371,21 +371,20 @@ class MainActivity : Activity() {
             "Do not add generic introductions, unsolicited offers, or satisfaction questions.";
         val history=messages.takeLast(12).joinToString(""){(r,t)->"<|im_start|>${if(r=="user")"user" else "assistant"}\n$t<|im_end|>\n"}
         val prompt="<|im_start|>system\n$system<|im_end|>\n"+history+"<|im_start|>assistant\n"
-        val finalPrompt=if(mode=="Fast")prompt.replace("<|im_start|>assistant\n","<|im_start|>assistant\n/no_think\n") else prompt
+        // Qwen3 supports /no_think after the assistant header. Keep internal reasoning out of user-visible chat.
+        val finalPrompt=prompt+"<|im_start|>assistant\n/no_think\n"
         worker.execute{
             try{
                 val result=NativeEngine.generate(finalPrompt,maxTokens,callbacks)
                 runOnUiThread{
-                    flushStream();generating=false
+                    generating=false
                     if(::stopButton.isInitialized) stopButton.visibility=View.GONE
                     status.text=s("Ready • local inference","آماده • اجرای محلی")
                     val answer=findViewByTagDeep(chatArea,"stream_answer") as? TextView
-                    val streamed=answer?.text?.toString().orEmpty().trim()
-                    val returned=result.trim()
-                    val raw=streamed.ifBlank { returned }
-                    val clean=removeRepeatedSentences(raw).ifBlank { s("[No response generated. Check Logs.]","[پاسخی تولید نشد؛ گزارش‌ها را بررسی کن.]") }
+                    val raw=result.trim().ifBlank { streamBuffer.toString().trim() }
+                    val clean=cleanModelOutput(raw).ifBlank { s("[No response generated. Check Logs.]","[پاسخی تولید نشد؛ گزارش‌ها را بررسی کن.]") }
+                    streamBuffer.setLength(0)
                     answer?.text=clean
-                    if(answer==null) appendAnswer(clean)
                     messages.add("assistant" to clean)
                     saveHistory()
                 }
@@ -479,17 +478,17 @@ Do not claim benchmark precision without measurements."""
             appendAnswer(clean)
         } else appendAnswer(value)
     }
-    private fun consumeToken(token:String){
-        streamBuffer.append(token)
-        while(streamBuffer.isNotEmpty()){
-            val t=streamBuffer.toString();val marker=if(inThinking)"</think>" else "<think>";val i=t.indexOf(marker)
-            if(i>=0){val part=t.substring(0,i);if(inThinking&&showThinking)appendModelText(part) else if(!inThinking)appendModelText(part);streamBuffer.delete(0,i+marker.length);inThinking=!inThinking;addLog(if(inThinking)"Thinking started" else "Thinking ended");continue}
-            val keep=marker.length-1
-            if(streamBuffer.length>keep){val n=streamBuffer.length-keep;val part=streamBuffer.substring(0,n);if(!inThinking)appendModelText(part);else if(showThinking)appendModelText(part);streamBuffer.delete(0,n)}
-            break
-        }
+    // Collect raw native output. Parse think tags only after generation so token boundaries cannot leak tags.
+    private fun consumeToken(token:String){ streamBuffer.append(token) }
+
+    private fun cleanModelOutput(value:String):String {
+        var text=value
+        text=text.replace(Regex("(?s)<think>.*?</think>")," ")
+        text=text.replace("<think>"," ").replace("</think>"," ")
+        text=text.replace(Regex("(?m)^\\s*/no_think\\s*$")," ")
+        text=text.replace(Regex("\\s+")," ").trim()
+        return removeRepeatedSentences(text)
     }
-    private fun flushStream(){if(streamBuffer.isNotEmpty()){if(!inThinking)appendModelText(streamBuffer.toString());else if(showThinking)appendModelText(streamBuffer.toString());streamBuffer.setLength(0)};inThinking=false}
     private fun newChat(){if(generating)return;if(messages.isNotEmpty())archived.add(messages.toList());messages.clear();saveHistory();showPage("Chat")}
     private fun stopGeneration(){if(generating){NativeEngine.stop();status.text=s("Stopping…","در حال توقف…")}}
     private fun copy(v:String){(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ZYVORA",v));status.text=s("Copied to clipboard","کپی شد")}
