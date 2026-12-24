@@ -32,7 +32,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_zyvora_aihub_NativeEngine_generate
  if(llama_decode(ctx,batch)!=0){emit(e,cb,"onLog","ERROR: prompt evaluation failed");return e->NewStringUTF("Prompt evaluation failed");}
  auto sampler=llama_sampler_chain_init(llama_sampler_chain_default_params());
  // Penalize repeated recent tokens to reduce short-model repetition loops.
- llama_sampler_chain_add(sampler,llama_sampler_init_penalties(64,1.15f,0.0f,0.0f));
+ llama_sampler_chain_add(sampler,llama_sampler_init_penalties(llama_vocab_n_tokens(vocab),64,1.15f,0.0f,0.0f));
  // Controlled sampling for instruction-tuned GGUF models.
  llama_sampler_chain_add(sampler,llama_sampler_init_top_k(40));
  llama_sampler_chain_add(sampler,llama_sampler_init_top_p(0.90f,1));
