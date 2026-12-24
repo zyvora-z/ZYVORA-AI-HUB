@@ -31,10 +31,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_zyvora_aihub_NativeEngine_generate
  llama_memory_clear(llama_get_memory(ctx),true);auto batch=llama_batch_get_one(toks.data(),(int32_t)toks.size());
  if(llama_decode(ctx,batch)!=0){emit(e,cb,"onLog","ERROR: prompt evaluation failed");return e->NewStringUTF("Prompt evaluation failed");}
  auto sampler=llama_sampler_chain_init(llama_sampler_chain_default_params());
- // Qwen instruct models perform better with controlled sampling than greedy decoding.
- llama_sampler_chain_add(sampler,llama_sampler_init_top_k(20));
- llama_sampler_chain_add(sampler,llama_sampler_init_top_p(0.80f,1));
- llama_sampler_chain_add(sampler,llama_sampler_init_temp(0.70f));
+ // Penalize repeated recent tokens to reduce short-model repetition loops.
+ llama_sampler_chain_add(sampler,llama_sampler_init_penalties(64,1.15f,0.0f,0.0f));
+ // Controlled sampling for instruction-tuned GGUF models.
+ llama_sampler_chain_add(sampler,llama_sampler_init_top_k(40));
+ llama_sampler_chain_add(sampler,llama_sampler_init_top_p(0.90f,1));
+ llama_sampler_chain_add(sampler,llama_sampler_init_temp(0.65f));
  llama_sampler_chain_add(sampler,llama_sampler_init_dist(42));
  std::string out;char piece[512];emit(e,cb,"onLog","Generation started.");
  const auto started=std::chrono::steady_clock::now();
