@@ -99,7 +99,7 @@ class MainActivity : Activity() {
     private fun buildShell(){
         root=LinearLayout(this).apply{orientation=1;setBackgroundColor(bg);layoutDirection=rtl}
         val top=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(18),dp(12),dp(18),dp(10))}
-        val mark=TextView(this).apply{ text="✳";textSize=30f;gravity=Gravity.CENTER;setTextColor(accent);background=shape(surface2,15f);layoutParams=LinearLayout.LayoutParams(dp(46),dp(46)) }
+        val mark=ImageView(this).apply{ setImageResource(R.drawable.ic_zyvora);scaleType=ImageView.ScaleType.FIT_CENTER;layoutParams=LinearLayout.LayoutParams(dp(50),dp(50)) }
         top.addView(mark)
         val brand=LinearLayout(this).apply{orientation=1;setPadding(dp(11),0,0,0)}
         brand.addView(label("ZYVORA",19f,white,true))
