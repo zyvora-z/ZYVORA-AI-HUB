@@ -389,6 +389,10 @@ class MainActivity : Activity() {
         promptInput.setText(value);promptInput.setSelection(value.length);promptInput.requestFocus()
         status.text=s("Edit your message, then send it again.","پیامت را ویرایش کن و دوباره بفرست.")
     }
+    private fun askChatGPTForModel(){
+        copy(buildDevicePrompt())
+        try{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com")))}catch(e:Exception){status.text=s("Prompt copied. Open ChatGPT and paste it.","پرامپت کپی شد؛ ChatGPT را باز کن و آن را جای‌گذاری کن.")}
+    }
     private fun buildDevicePrompt():String{
         val am=getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val mem=ActivityManager.MemoryInfo();am.getMemoryInfo(mem)
