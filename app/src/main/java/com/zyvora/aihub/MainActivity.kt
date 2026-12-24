@@ -388,7 +388,7 @@ class MainActivity : Activity() {
                     messages.add("assistant" to clean)
                     saveHistory()
                 }
-            }catch(e:Exception){addLog("Generation error: ${e.message}");runOnUiThread{flushStream();generating=false;if(::stopButton.isInitialized) stopButton.visibility=View.GONE;status.text=s("Generation failed","تولید پاسخ ناموفق بود")}}
+            }catch(e:Exception){addLog("Generation error: ${e.message}");runOnUiThread{generating=false;streamBuffer.setLength(0);if(::stopButton.isInitialized) stopButton.visibility=View.GONE;status.text=s("Generation failed","تولید پاسخ ناموفق بود")}}
         }
     }
     private fun regenerateLast(){
