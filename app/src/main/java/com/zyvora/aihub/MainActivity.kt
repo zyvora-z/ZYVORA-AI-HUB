@@ -89,7 +89,7 @@ class MainActivity : Activity() {
     private fun shape(color:Int, radius:Float=18f, stroke:Int=0): GradientDrawable =
         GradientDrawable().apply { setColor(color); cornerRadius=dp(radius.toInt()).toFloat(); if(stroke!=0) setStroke(dp(1),stroke) }
     private fun text(value:String,size:Float=14f,color:Int=white,bold:Boolean=false):TextView =
-        TextView(this).apply { text=value; textSize=size; setTextColor(color); if(bold)setTypeface(null,Typeface.BOLD); setPadding(dp(2),dp(3),dp(2),dp(3)); textDirection=View.TEXT_DIRECTION_FIRST_STRONG }
+        TextView(this).apply { text=value; textSize=size; setTextColor(color); if(bold)setTypeface(null,Typeface.BOLD); setPadding(dp(2),dp(3),dp(2),dp(3)); textDirection=View.TEXT_DIRECTION_FIRST_STRONG; includeFontPadding=false; setLineSpacing(dp(3).toFloat(),1.0f) }
     private fun label(value:String,size:Float=14f,color:Int=white,bold:Boolean=false)=text(value,size,color,bold)
     private fun button(value:String, action:()->Unit, primary:Boolean=false):TextView =
         TextView(this).apply { text=value; textSize=13f; gravity=Gravity.CENTER; setTextColor(white); setPadding(dp(15),dp(12),dp(15),dp(12)); background=shape(if(primary) accent else surface2,14f); setOnClickListener{action()} }
@@ -171,30 +171,33 @@ class MainActivity : Activity() {
     }
     private fun addBubble(role:String,content:String,save:Boolean=true){
         val isUser=role=="user"
-        val wrap=LinearLayout(this).apply{orientation=1;gravity=if(isUser)Gravity.END else Gravity.START;setPadding(0,dp(5),0,dp(5))}
+        val wrap=LinearLayout(this).apply{orientation=1;gravity=if(isUser)Gravity.END else Gravity.START;setPadding(0,dp(6),0,dp(6));layoutParams=LinearLayout.LayoutParams(-1,-2)}
         val bubble=LinearLayout(this).apply{orientation=1;setPadding(dp(13),dp(10),dp(13),dp(8));background=shape(if(isUser)Color.rgb(35,52,59) else surface,17f);layoutDirection=rtl}
         bubble.addView(label(if(isUser)s("You","شما") else "ZYVORA",10f,if(isUser)accent else muted,true))
-        val contentView=label(content,14f,white)
-        bubble.addView(contentView)
+        val contentView=label(content,15f,white).apply { setTextIsSelectable(true); setLineSpacing(dp(4).toFloat(),1.0f); gravity=if(isUser)Gravity.END else Gravity.START }
+        bubble.addView(contentView,LinearLayout.LayoutParams(-1,-2))
         val tools=LinearLayout(this).apply{gravity=Gravity.END}
         tools.addView(button(s("Copy","کپی"),{copy(content)},false).apply{ textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5)) })
         if(isUser) tools.addView(button(s("Edit","ویرایش"),{editMessage(content)},false).apply{textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5))})
         else tools.addView(button(s("Regenerate","تولید دوباره"),{regenerateLast()},false).apply{textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5))})
         bubble.addView(tools)
-        wrap.addView(bubble,LinearLayout.LayoutParams(-2,-2).apply{width= if(resources.displayMetrics.widthPixels<700) (resources.displayMetrics.widthPixels*0.84).toInt() else dp(520)})
+        val bubbleWidth=minOf((resources.displayMetrics.widthPixels*0.88f).toInt(),dp(620))
+        wrap.addView(bubble,LinearLayout.LayoutParams(bubbleWidth,-2))
         chatArea.addView(wrap)
         if(save){messages.add(role to content);saveHistory()}
         chatScroll.post{chatScroll.fullScroll(View.FOCUS_DOWN)}
     }
     private fun addAssistantStreaming(){
-        val wrap=LinearLayout(this).apply{orientation=1;gravity=Gravity.START;setPadding(0,dp(5),0,dp(5))}
+        val wrap=LinearLayout(this).apply{orientation=1;gravity=Gravity.START;setPadding(0,dp(6),0,dp(6));layoutParams=LinearLayout.LayoutParams(-1,-2)}
         val bubble=LinearLayout(this).apply{orientation=1;setPadding(dp(13),dp(10),dp(13),dp(10));background=shape(surface,17f)}
         bubble.addView(label("ZYVORA",10f,accent,true))
-        val answer=label("",14f,white);answer.tag="stream_answer";bubble.addView(answer)
+        val answer=label("",15f,white).apply { setTextIsSelectable(true); setLineSpacing(dp(4).toFloat(),1.0f) };answer.tag="stream_answer";bubble.addView(answer,LinearLayout.LayoutParams(-1,-2))
         val tools=LinearLayout(this).apply{gravity=Gravity.END}
         tools.addView(button(s("Regenerate","تولید دوباره"),{regenerateLast()},false).apply{textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5))})
         bubble.addView(tools)
-        chatArea.addView(wrap.apply{addView(bubble)})
+        val bubbleWidth=minOf((resources.displayMetrics.widthPixels*0.88f).toInt(),dp(620))
+        wrap.addView(bubble,LinearLayout.LayoutParams(bubbleWidth,-2))
+        chatArea.addView(wrap)
     }
     private fun appendAnswer(v:String){
         val t=findViewByTagDeep(chatArea,"stream_answer") as? TextView ?: return
@@ -354,7 +357,10 @@ class MainActivity : Activity() {
         addAssistantStreaming()
         generating=true;status.text=s("Generating locally…","در حال تولید پاسخ محلی…")
         inThinking=false;streamBuffer.setLength(0)
-        val system=if(fa)"تو ZYVORA AI هستی. همیشه به زبان فارسی پاسخ بده. پاسخ دقیق، مفید و روشن بده." else "You are ZYVORA AI. Always answer in English. Be accurate, useful and clear."
+        val system=if(fa)
+            "تو ZYVORA AI هستی. فقط به درخواست فعلی کاربر پاسخ بده و زبان او را حفظ کن. پاسخ را مستقیم، دقیق و متناسب با سؤال بنویس. هیچ مقدمه کلیشه‌ای، جمع‌بندی تکراری، پیشنهاد ناخواسته، سؤال درباره رضایت کاربر یا جمله‌ای مثل «از پاسخ راضی بودید؟» اضافه نکن. متن پیام کاربر را تکرار نکن مگر لازم باشد. اگر پاسخ کامل است، همان‌جا تمام کن."
+            else
+            "You are ZYVORA AI. Answer only the user's current request in the same language as the user. Be direct, accurate and appropriately concise. Do not add generic introductions, repetitive conclusions, unsolicited suggestions, satisfaction questions, or phrases like 'Are you satisfied with this answer?'. Do not repeat the user's message unless necessary. Stop when the answer is complete."
         val history=messages.takeLast(12).joinToString(""){(r,t)->"<|im_start|>${if(r=="user")"user" else "assistant"}\n$t<|im_end|>\n"}
         val prompt="<|im_start|>system\n$system<|im_end|>\n"+history+"<|im_start|>assistant\n"
         val finalPrompt=if(mode=="Fast")prompt.replace("<|im_start|>assistant\n","<|im_start|>assistant\n/no_think\n") else prompt
@@ -366,8 +372,15 @@ class MainActivity : Activity() {
                     status.text=s("Ready • local inference","آماده • اجرای محلی")
                     val answer=findViewByTagDeep(chatArea,"stream_answer") as? TextView
                     val value=answer?.text?.toString().orEmpty()
-                    if(value.isNotBlank()){messages.add("assistant" to value);saveHistory()}
-                    else appendAnswer(if(result.isBlank())s("[No response returned]","[پاسخی دریافت نشد]") else result)
+                    if(value.isNotBlank()){
+                        messages.add("assistant" to value.trim())
+                        saveHistory()
+                    } else {
+                        val fallback=result.trim().ifBlank { s("[No response returned]","[پاسخی دریافت نشد]") }
+                        appendAnswer(fallback)
+                        messages.add("assistant" to fallback)
+                        saveHistory()
+                    }
                 }
             }catch(e:Exception){addLog("Generation error: ${e.message}");runOnUiThread{flushStream();generating=false;status.text=s("Generation failed","تولید پاسخ ناموفق بود")}}
         }
