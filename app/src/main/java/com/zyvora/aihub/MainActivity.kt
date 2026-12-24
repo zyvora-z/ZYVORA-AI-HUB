@@ -380,16 +380,14 @@ class MainActivity : Activity() {
                     if(::stopButton.isInitialized) stopButton.visibility=View.GONE
                     status.text=s("Ready • local inference","آماده • اجرای محلی")
                     val answer=findViewByTagDeep(chatArea,"stream_answer") as? TextView
-                    val value=answer?.text?.toString().orEmpty()
-                    if(value.isNotBlank()){
-                        messages.add("assistant" to value.trim())
-                        saveHistory()
-                    } else {
-                        val fallback=result.trim().ifBlank { s("[No response returned]","[پاسخی دریافت نشد]") }
-                        appendAnswer(fallback)
-                        messages.add("assistant" to fallback)
-                        saveHistory()
-                    }
+                    val streamed=answer?.text?.toString().orEmpty().trim()
+                    val returned=result.trim()
+                    val raw=streamed.ifBlank { returned }
+                    val clean=removeRepeatedSentences(raw).ifBlank { s("[No response generated. Check Logs.]","[پاسخی تولید نشد؛ گزارش‌ها را بررسی کن.]") }
+                    answer?.text=clean
+                    if(answer==null) appendAnswer(clean)
+                    messages.add("assistant" to clean)
+                    saveHistory()
                 }
             }catch(e:Exception){addLog("Generation error: ${e.message}");runOnUiThread{flushStream();generating=false;if(::stopButton.isInitialized) stopButton.visibility=View.GONE;status.text=s("Generation failed","تولید پاسخ ناموفق بود")}}
         }
@@ -460,6 +458,17 @@ Do not claim benchmark precision without measurements."""
             other > 0 -> "Reply in the same language as the latest user message."
             else -> if(fa) "به زبان فارسی پاسخ بده." else "Respond in English."
         }
+    }
+
+    private fun removeRepeatedSentences(value:String):String {
+        val parts=value.split(Regex("(?<=[.!?؟])\\\\s*"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val unique=mutableListOf<String>()
+        for(part in parts) {
+            if(unique.lastOrNull()?.equals(part,true)!=true) unique.add(part)
+        }
+        return unique.joinToString(" ").trim()
     }
 
     private fun appendModelText(value:String){
