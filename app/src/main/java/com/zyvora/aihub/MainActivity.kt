@@ -218,7 +218,7 @@ class MainActivity : Activity() {
         body.addView(gap(8))
         body.addView(button(s("Recommend models from Hugging Face","پیشنهاد مدل از Hugging Face"),{recommendModels()},true))
         body.addView(gap(7))
-        body.addView(button(s("Ask ChatGPT to choose for this phone","از ChatGPT برای انتخاب مدل کمک بگیر"),{copy(buildDevicePrompt())},false))
+        body.addView(button(s("Ask ChatGPT to choose for this phone","از ChatGPT برای انتخاب مدل کمک بگیر"),{askChatGPTForModel()},false))
         body.addView(gap(8))
         val warning=card()
         warning.addView(label(s("Local AI uses your phone's hardware","هشدار اجرای مدل محلی"),12f,Color.rgb(255,190,90),true))
