@@ -1,6 +1,9 @@
 package com.zyvora.aihub
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.os.Build
+import android.os.StatFs
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
@@ -175,6 +178,8 @@ class MainActivity : Activity() {
         bubble.addView(contentView)
         val tools=LinearLayout(this).apply{gravity=Gravity.END}
         tools.addView(button(s("Copy","کپی"),{copy(content)},false).apply{ textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5)) })
+        if(isUser) tools.addView(button(s("Edit","ویرایش"),{editMessage(content)},false).apply{textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5))})
+        else tools.addView(button(s("Regenerate","تولید دوباره"),{regenerateLast()},false).apply{textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5))})
         bubble.addView(tools)
         wrap.addView(bubble,LinearLayout.LayoutParams(-2,-2).apply{width= if(resources.displayMetrics.widthPixels<700) (resources.displayMetrics.widthPixels*0.84).toInt() else dp(520)})
         chatArea.addView(wrap)
@@ -186,6 +191,9 @@ class MainActivity : Activity() {
         val bubble=LinearLayout(this).apply{orientation=1;setPadding(dp(13),dp(10),dp(13),dp(10));background=shape(surface,17f)}
         bubble.addView(label("ZYVORA",10f,accent,true))
         val answer=label("",14f,white);answer.tag="stream_answer";bubble.addView(answer)
+        val tools=LinearLayout(this).apply{gravity=Gravity.END}
+        tools.addView(button(s("Regenerate","تولید دوباره"),{regenerateLast()},false).apply{textSize=10f;setPadding(dp(9),dp(5),dp(9),dp(5))})
+        bubble.addView(tools)
         chatArea.addView(wrap.apply{addView(bubble)})
     }
     private fun appendAnswer(v:String){
@@ -208,8 +216,14 @@ class MainActivity : Activity() {
         body.addView(active);body.addView(gap(10))
         body.addView(button(s("Browse GGUF on device","انتخاب فایل GGUF از دستگاه"),{pickModel()},false))
         body.addView(gap(8))
-        body.addView(button(s("Recommend models from Hugging Face","پیشنهاد خودکار مدل از Hugging Face"),{recommendModels()},true))
+        body.addView(button(s("Recommend models from Hugging Face","پیشنهاد مدل از Hugging Face"),{recommendModels()},true))
+        body.addView(gap(7))
+        body.addView(button(s("Ask ChatGPT to choose for this phone","از ChatGPT برای انتخاب مدل کمک بگیر"),{copy(buildDevicePrompt())},false))
         body.addView(gap(8))
+        val warning=card()
+        warning.addView(label(s("Local AI uses your phone's hardware","هشدار اجرای مدل محلی"),12f,Color.rgb(255,190,90),true))
+        warning.addView(label(s("Running a local model can heavily use RAM, CPU and battery, make the phone warm, slow down other apps, or cause the app to close. Larger models are not always better. Choose a model that fits your available memory.","اجرای مدل محلی می‌تواند RAM، پردازنده و باتری گوشی را زیاد درگیر کند؛ باعث داغ‌شدن، کندی برنامه‌های دیگر یا بسته‌شدن برنامه شود. مدل بزرگ‌تر همیشه بهتر نیست؛ مدلی متناسب با حافظه آزاد انتخاب کن."),11f,muted))
+        body.addView(warning);body.addView(gap(8))
         body.addView(label(s("Known locations","مسیرهای شناخته‌شده"),13f,white,true))
         val paths=listOf("/storage/emulated/0/ZYVORA/AI/models","/storage/emulated/0/Download","/storage/emulated/0/Downloads",filesDir.absolutePath)
         paths.forEach{p->val f=File(p);if(f.exists()){f.listFiles()?.filter{it.isFile&&it.extension.equals("gguf",true)}?.forEach{file->
@@ -331,8 +345,14 @@ class MainActivity : Activity() {
         val q=promptInput.text.toString().trim();if(q.isEmpty())return
         if(!loaded){status.text=s("Load a real GGUF model first.","اول یک مدل واقعی GGUF بارگذاری کن.");return}
         if(generating)return
-        promptInput.setText("");addBubble("user",q);addAssistantStreaming()
-        generating=true;status.text=s("Generating locally…","تولید پاسخ روی دستگاه…")
+        promptInput.setText("")
+        startGeneration(q,true)
+    }
+    private fun startGeneration(q:String,addUser:Boolean){
+        if(!loaded||generating)return
+        if(addUser)addBubble("user",q)
+        addAssistantStreaming()
+        generating=true;status.text=s("Generating locally…","در حال تولید پاسخ محلی…")
         inThinking=false;streamBuffer.setLength(0)
         val system=if(fa)"تو ZYVORA AI هستی. همیشه به زبان فارسی پاسخ بده. پاسخ دقیق، مفید و روشن بده." else "You are ZYVORA AI. Always answer in English. Be accurate, useful and clear."
         val history=messages.takeLast(12).joinToString(""){(r,t)->"<|im_start|>${if(r=="user")"user" else "assistant"}\n$t<|im_end|>\n"}
@@ -342,14 +362,62 @@ class MainActivity : Activity() {
             try{
                 val result=NativeEngine.generate(finalPrompt,maxTokens,callbacks)
                 runOnUiThread{
-                    flushStream();generating=false;status.text=s("Ready • local inference","آماده • اجرای محلی")
+                    flushStream();generating=false
+                    status.text=s("Ready • local inference","آماده • اجرای محلی")
                     val answer=findViewByTagDeep(chatArea,"stream_answer") as? TextView
                     val value=answer?.text?.toString().orEmpty()
                     if(value.isNotBlank()){messages.add("assistant" to value);saveHistory()}
-                    else if(result.isBlank())appendAnswer(s("[No response returned]","[پاسخی دریافت نشد]"))
+                    else appendAnswer(if(result.isBlank())s("[No response returned]","[پاسخی دریافت نشد]") else result)
                 }
             }catch(e:Exception){addLog("Generation error: ${e.message}");runOnUiThread{flushStream();generating=false;status.text=s("Generation failed","تولید پاسخ ناموفق بود")}}
         }
+    }
+    private fun regenerateLast(){
+        if(generating||!loaded)return
+        val lastUser=messages.indexOfLast{it.first=="user"}
+        if(lastUser<0)return
+        val q=messages[lastUser].second
+        while(messages.size>lastUser)messages.removeAt(messages.lastIndex)
+        saveHistory();showPage("Chat");startGeneration(q,false)
+    }
+    private fun editMessage(value:String){
+        if(generating)return
+        val index=messages.indexOfLast{it.first=="user"&&it.second==value}
+        if(index<0)return
+        while(messages.size>index)messages.removeAt(messages.lastIndex)
+        saveHistory();showPage("Chat")
+        promptInput.setText(value);promptInput.setSelection(value.length);promptInput.requestFocus()
+        status.text=s("Edit your message, then send it again.","پیامت را ویرایش کن و دوباره بفرست.")
+    }
+    private fun buildDevicePrompt():String{
+        val am=getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val mem=ActivityManager.MemoryInfo();am.getMemoryInfo(mem)
+        val stat=StatFs(filesDir.absolutePath)
+        val totalStorage=stat.totalBytes/1024/1024/1024
+        val freeStorage=stat.availableBytes/1024/1024/1024
+        val abi=Build.SUPPORTED_ABIS.joinToString(", ")
+        return """I want you to recommend a GGUF language model that can run locally on my Android phone using llama.cpp.
+Please assess hardware limits and recommend realistic model sizes and quantizations. Do not assume that all RAM or storage is available to the model.
+
+Device information:
+- Manufacturer: ${Build.MANUFACTURER}
+- Model: ${Build.MODEL}
+- Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})
+- Supported ABI: $abi
+- Total RAM: ${mem.totalMem/1024/1024} MB
+- Available RAM right now: ${mem.availMem/1024/1024} MB
+- App storage volume total: ${totalStorage} GB
+- App storage volume available: ${freeStorage} GB
+- Current selected model: ${modelName.ifBlank{"None"}}
+- Inference engine: llama.cpp, GGUF
+
+Please:
+1. Recommend 3-5 specific GGUF models and quantizations, ranked for this device.
+2. Estimate RAM usage, download size, context length and expected speed qualitatively.
+3. Identify models that are too large or risky for this phone.
+4. Prefer reliable instruction-tuned models and multilingual/Persian ability.
+5. Explain trade-offs and provide Hugging Face search terms.
+Do not claim benchmark precision without measurements."""
     }
     private fun consumeToken(token:String){
         streamBuffer.append(token)
