@@ -372,7 +372,7 @@ class MainActivity : Activity() {
         val history=messages.takeLast(12).joinToString(""){(r,t)->"<|im_start|>${if(r=="user")"user" else "assistant"}\n$t<|im_end|>\n"}
         val prompt="<|im_start|>system\n$system<|im_end|>\n"+history+"<|im_start|>assistant\n"
         // Qwen3 supports /no_think after the assistant header. Keep internal reasoning out of user-visible chat.
-        val finalPrompt=prompt+"<|im_start|>assistant\n/no_think\n"
+        val finalPrompt=prompt.removeSuffix("<|im_start|>assistant\n")+"<|im_start|>assistant\n/no_think\n"
         worker.execute{
             try{
                 val result=NativeEngine.generate(finalPrompt,maxTokens,callbacks)
