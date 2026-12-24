@@ -23,7 +23,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_zyvora_aihub_NativeEngine_loadMod
  vocab=llama_model_get_vocab(model);emit(e,cb,"onLog","Model and context ready.");return JNI_TRUE;
 }
 extern "C" JNIEXPORT jstring JNICALL Java_com_zyvora_aihub_NativeEngine_generate(JNIEnv* e,jobject,jstring text,jint limit,jobject cb){
- std::lock_guard<std::mutex> g(lock_model);if(!ctx||!vocab)return e->NewStringUTF("No model loaded");
+ stop_requested.store(false);std::lock_guard<std::mutex> g(lock_model);if(!ctx||!vocab)return e->NewStringUTF("No model loaded");
  const char* s=e->GetStringUTFChars(text,nullptr);std::string prompt(s);e->ReleaseStringUTFChars(text,s);
  emit(e,cb,"onLog","Tokenizing prompt...");int n=-llama_tokenize(vocab,prompt.c_str(),(int32_t)prompt.size(),nullptr,0,true,true);
  if(n<=0)return e->NewStringUTF("Tokenization failed");std::vector<llama_token> toks(n);
@@ -32,7 +32,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_zyvora_aihub_NativeEngine_generate
  if(llama_decode(ctx,batch)!=0){emit(e,cb,"onLog","ERROR: prompt evaluation failed");return e->NewStringUTF("Prompt evaluation failed");}
  auto sampler=llama_sampler_chain_init(llama_sampler_chain_default_params());llama_sampler_chain_add(sampler,llama_sampler_init_greedy());
  std::string out;char piece[512];emit(e,cb,"onLog","Generation started.");
- stop_requested.store(false); const auto started=std::chrono::steady_clock::now();
+ const auto started=std::chrono::steady_clock::now();
  int produced=0;for(int i=0;i<limit && !stop_requested.load();i++){auto token=llama_sampler_sample(sampler,ctx,-1);if(llama_vocab_is_eog(vocab,token))break;
  int k=llama_token_to_piece(vocab,token,piece,sizeof(piece),0,true);if(k>0){std::string part(piece,k);out.append(part);emit(e,cb,"onToken",part);produced++;
  if(produced%16==0) emit(e,cb,"onLog","Generated "+std::to_string(produced)+" tokens.");}
