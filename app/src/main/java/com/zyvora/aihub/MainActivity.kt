@@ -362,10 +362,13 @@ class MainActivity : Activity() {
         if(::stopButton.isInitialized) stopButton.visibility=View.VISIBLE
         status.text=s("Generating locally…","در حال تولید پاسخ محلی…")
         inThinking=false;responseStarted=false;streamBuffer.setLength(0)
-        val system=if(fa)
-            "تو ZYVORA AI هستی. فقط به درخواست فعلی کاربر پاسخ بده و زبان او را حفظ کن. پاسخ را مستقیم، دقیق و متناسب با سؤال بنویس. هیچ مقدمه کلیشه‌ای، جمع‌بندی تکراری، پیشنهاد ناخواسته، سؤال درباره رضایت کاربر یا جمله‌ای مثل «از پاسخ راضی بودید؟» اضافه نکن. متن پیام کاربر را تکرار نکن مگر لازم باشد. اگر پاسخ کامل است، همان‌جا تمام کن."
-            else
-            "You are ZYVORA AI. Answer only the user's current request in the same language as the user. Be direct, accurate and appropriately concise. Do not add generic introductions, repetitive conclusions, unsolicited suggestions, satisfaction questions, or phrases like 'Are you satisfied with this answer?'. Do not repeat the user's message unless necessary. Stop when the answer is complete."
+        val languageRule = responseLanguageInstruction(q)
+        val system = "You are ZYVORA AI, a multilingual local assistant.\n" +
+            "CRITICAL LANGUAGE RULE: " + languageRule + "\n" +
+            "The phone and app interface language is irrelevant. Answer the latest user message in its language, even if earlier messages used another language. " +
+            "If the user writes 'hello', answer in English, not Persian. Never translate unless asked. " +
+            "Do not repeat words or phrases in a loop. Answer directly and stop when complete. " +
+            "Do not add generic introductions, unsolicited offers, or satisfaction questions.";
         val history=messages.takeLast(12).joinToString(""){(r,t)->"<|im_start|>${if(r=="user")"user" else "assistant"}\n$t<|im_end|>\n"}
         val prompt="<|im_start|>system\n$system<|im_end|>\n"+history+"<|im_start|>assistant\n"
         val finalPrompt=if(mode=="Fast")prompt.replace("<|im_start|>assistant\n","<|im_start|>assistant\n/no_think\n") else prompt
@@ -442,6 +445,23 @@ Please:
 5. Explain trade-offs and provide Hugging Face search terms.
 Do not claim benchmark precision without measurements."""
     }
+    private fun responseLanguageInstruction(message:String):String {
+        var latin=0; var arabic=0; var other=0
+        message.codePoints().forEach { cp ->
+            when {
+                cp in 0x0041..0x005A || cp in 0x0061..0x007A -> latin++
+                cp in 0x0600..0x06FF || cp in 0x0750..0x077F || cp in 0x08A0..0x08FF || cp in 0xFB50..0xFDFF || cp in 0xFE70..0xFEFF -> arabic++
+                Character.isLetter(cp) -> other++
+            }
+        }
+        return when {
+            latin > 0 && latin >= arabic && latin >= other -> "Respond in English."
+            arabic > 0 && arabic >= other -> "به زبان فارسی پاسخ بده."
+            other > 0 -> "Reply in the same language as the latest user message."
+            else -> if(fa) "به زبان فارسی پاسخ بده." else "Respond in English."
+        }
+    }
+
     private fun appendModelText(value:String){
         if(!responseStarted){
             val clean=value.trimStart()
